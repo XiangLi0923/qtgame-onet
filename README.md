@@ -7,7 +7,7 @@
 | 模块 | 状态 |
 |------|------|
 | 对局（`src/index.html`） | 可玩：两折以内连线、提示 3 次、洗牌 3 次、死锁自动洗牌、3 秒连击加分、150 秒倒计时、最高分本地保存 |
-| 站点发布 | push main → OSS + CDN（见 `.github/workflows/deploy-site.yml`，桶与域名待配置） |
+| 站点发布 | 已上线 onet.game.quanttide.com：push main → OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
 
 ## 目录结构
 
@@ -28,4 +28,4 @@ python3 -m http.server 8080 --directory src
 
 ## 发布
 
-推到 main 即可，CI 把 `src/index.html` 上传为桶根的 `index.html` 并刷新 CDN。建桶、绑域名、签证书的前置条件写在 workflow 头部注释里，做完才能真发出去。
+推到 main 即可，CI 把 `src/index.html` 上传为桶根的 `index.html` 并刷新 CDN。

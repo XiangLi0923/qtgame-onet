@@ -9,14 +9,14 @@
 # 上传时改名为桶根的 index.html；固定文件名无哈希指纹，全站 no-cache，
 # 避免发版后浏览器/CDN 拿到旧文件。
 #
-# 前置条件（桶与域名尚未创建，建好后本流水线才会真发布）：
+# 前置条件（已配置完成，2026-12-08 上线）：
 #   - OSS 桶 qtgame-onet-site：私有 + 静态网站托管（默认首页 index.html）
 #   - CDN 域名 onet.game.quanttide.com：源站回该桶（oss:80），l2_oss_key 私有回源
 #     （private_oss_auth=on，角色 AliyunCDNAccessingPrivateOSSRole），另配 https_force、
 #     tls1.3 与 back_to_origin_url_rewrite（/ 及未知路径 → /index.html）
 #   - 证书 *.game.quanttide.com（Let's Encrypt，本机 acme.sh 签发；
 #     ~/.acme.sh/deploy-cdn-cert-tycoon.sh 在续期时自动重新绑定各 game 子域）
-#   - DNS：quanttide.com 下 onet.game CNAME → *.w.kunlunaq.com
+#   - DNS：quanttide.com 下 onet.game CNAME → onet.game.quanttide.com.w.kunlunea.com
 #
 # 所需 GitHub secrets：
 #   - ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET：RAM 用户 AccessKey（OSS 上传 + CDN 刷新）
