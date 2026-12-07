@@ -363,7 +363,12 @@
     if (!running) return;
     timeLeft = Math.max(0, timeLeft - dt);
     paintTime();
-    if (timeLeft <= 0) lose();
+    if (timeLeft <= 0) { lose(); return; }
+    // 连击只在连消期间挂 3 秒，过了就把标签退回「得分」，别让它一直杵着
+    if (combo > 1 && now - lastMatch > 3000) {
+      combo = 1;
+      scoreLabel.textContent = '得分';
+    }
   }
 
   function stopClock() {

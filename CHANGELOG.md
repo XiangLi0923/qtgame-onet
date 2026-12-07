@@ -9,3 +9,5 @@
 - 计分：每对 +100，3 秒内连消每级 +50（单次最多 +200），清空后剩余秒数 ×10 折算
 - 150 秒倒计时，归零结束；最高分存 localStorage（键 `qtgame-onet-best`）
 - 发布链路：已上线 onet.game.quanttide.com——OSS 桶 `qtgame-onet-site`（私有 + 静态网站托管）→ CDN（私有回源、https_force、TLS1.3、未知路径回 `index.html`）；录证书续期脚本一并绑定该域名
+- TapTap 上架准备：`scripts/intro.mjs` 出图标/两张宣传图/实机截图 ×4/实机录屏（内置规格核对，CI 每次跑），`scripts/pack-taptap.mjs` 出 H5 包（zip 根下只有一个 `qtgame-onet/` 文件夹），素材与包体作为 Actions artifact 留存
+- 连击标签修好不再长期挂着：3 秒没接着消就退回「得分」

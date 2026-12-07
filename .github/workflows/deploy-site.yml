@@ -1,6 +1,9 @@
 # 发布站点：向 main 分支提交时，把 src/index.html 上传到 OSS 发布桶
 #（qtgame-onet-site，静态网站托管），并刷新 CDN 缓存。不接受手动触发。
 #
+# 第二个 job 出 TapTap H5 包：打 zip（根下只有一个 qtgame-onet/ 文件夹）+ 核对上架素材，
+# 产物留成 Actions artifact，包体交给 TapTap 后台上传。
+#
 # 部署链路（对齐 qtgame-merge 的 deploy-site.yml 模式）：
 #   main 提交 → Actions（ossutil cp）→ OSS 桶（qtgame-onet-site）
 #   → CDN（onet.game.quanttide.com）→ 用户浏览器
@@ -73,3 +76,45 @@ jobs:
         env:
           ALIYUN_ACCESS_KEY_ID: ${{ secrets.ALIYUN_ACCESS_KEY_ID }}
           ALIYUN_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
+
+  taptap:
+    name: TapTap H5 → 包体与素材留存
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # 素材与包体一起出：提审时要传的就是这两样，别再各自去翻本地临时目录
+      - name: 核对上架素材
+        run: node scripts/intro.mjs check
+
+      - name: Build TapTap
+        run: node scripts/pack-taptap.mjs "V-$(date +%Y%m%d)"
+
+      # zip 结构是平台硬要求：根下只有一个游戏文件夹，index.html 在该文件夹第一层
+      - name: Zip 结构自检
+        run: |
+          zipfile=$(ls qtgame-onet-taptap-*.zip | head -1)
+          unzip -l "$zipfile" | grep -qE ' qtgame-onet/index\.html$' \
+            || { echo "$zipfile 里没有 qtgame-onet/index.html，结构不合平台要求"; exit 1; }
+          echo "包体：$zipfile"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: intro
+          path: docs/intro
+          retention-days: 90
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qtgame-onet-taptap
+          path: qtgame-onet-taptap-*.zip
+          retention-days: 90

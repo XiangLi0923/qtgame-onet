@@ -3,13 +3,16 @@
 ## 形态约束
 
 - 整局游戏只放在 `src/index.html` 一个文件里，CSS 与 JS 内联，零外部依赖、无构建步骤。要拆文件先问，别自行引入打包器。
+- `package.json` 里的 `playwright-core` 只给上架素材脚本用，不进游戏运行时；游戏本体仍能直接双击打开。
 - 发布即 `push main`，不要再加手动触发的 workflow。
+- TapTap 包是 `src/index.html` 的搬运：`scripts/pack-taptap.mjs` 把它放进 `qtgame-onet/` 再打 zip，zip 根下只能有一个文件夹。
 
 ## 动手前
 
 - 改一个文件能解决的事直接做；要动目录结构或改文件名先问（命名归用户）。
 - 改动前先看 `git status` 与 `git diff`，提交只带本次相关路径。
 - 对局规则改动（8×6 盘面、两折以内可连、路径可绕盘外一圈、每对 +100 分、150 秒倒计时）等于改玩法，动之前先说清改的是什么。
+- 界面一改，`docs/intro/` 的截图与录屏就作废：先定稿再 `node scripts/intro.mjs` 重出，然后才提审。
 
 ## 交付前
 
