@@ -124,14 +124,14 @@ function posterHtml(kind, width, height) {
         </div>
       </div>`
   }
-  // 16:9 与 1:1 宣传图：左边只放游戏名，右边是盘面本身（除游戏名外无文字）
+  // 16:9 与 1:1 宣传图：左边只放游戏名（「量潮连连看」，分两行），右边是盘面本身
   const scale = height / 1080
-  const pad = Math.round(96 * scale)
-  const gap = Math.round(64 * scale)
-  const nameSize = Math.round(140 * scale)
-  const nameW = Math.round(nameSize * 1.18)
+  const pad = Math.round(88 * scale)
+  const gap = Math.round(60 * scale)
+  const nameSize = Math.round(Math.min(height * 0.17, (width * 0.34) / 3))
+  const nameW = Math.round(nameSize * 3.1)
   const gridGap = Math.round(24 * scale)
-  const cols = kind === 'square' ? 4 : 6
+  const cols = kind === 'square' ? 3 : 5
   const rows = 4
   // 尺寸由可用空间反算：先按宽度，再按高度收，保证整块盘面留在画面里
   const tileW = ((width - pad * 2 - nameW - gap) - (cols - 1) * gridGap) / cols
@@ -144,7 +144,7 @@ function posterHtml(kind, width, height) {
     <div style="width:${width}px;height:${height}px;display:flex;align-items:center;
       gap:${gap}px;padding:${pad}px">
       <div style="flex:0 0 ${nameW}px;font-size:${nameSize}px;font-weight:800;
-        letter-spacing:${Math.round(6 * scale)}px;line-height:1.08">连<br>连<br>看</div>
+        letter-spacing:${Math.round(4 * scale)}px;line-height:1.12">量潮<br>连连看</div>
       <div style="display:grid;grid-template-columns:repeat(${cols},${tile}px);gap:${gridGap}px;
         filter:drop-shadow(0 ${Math.round(16 * scale)}px ${Math.round(26 * scale)}px rgba(0,0,0,.45))">
         ${grid}

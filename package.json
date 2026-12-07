@@ -8,5 +8,6 @@
   },
   "devDependencies": {
     "playwright-core": "^1.65.2"
-  }
+  },
+  "version": "0.1.0"
 }

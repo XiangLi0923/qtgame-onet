@@ -4,7 +4,7 @@
 
 - 整局游戏只放在 `src/index.html` 一个文件里，CSS 与 JS 内联，零外部依赖、无构建步骤。要拆文件先问，别自行引入打包器。
 - `package.json` 里的 `playwright-core` 只给上架素材脚本用，不进游戏运行时；游戏本体仍能直接双击打开。
-- 发布即 `push main`，不要再加手动触发的 workflow。
+- 发布即打 tag（`v*`）：官网与 TapTap 包一条流水线，push main 不再上线。不要再加手动触发的 workflow。
 - TapTap 包是 `src/index.html` 的搬运：`scripts/pack-taptap.mjs` 把它放进 `qtgame-onet/` 再打 zip，zip 根下只能有一个文件夹。
 
 ## 动手前

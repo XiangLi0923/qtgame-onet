@@ -7,8 +7,8 @@
 | 模块 | 状态 |
 |------|------|
 | 对局（`src/index.html`） | 可玩：两折以内连线、提示 3 次、洗牌 3 次、死锁自动洗牌、3 秒连击加分、150 秒倒计时、最高分本地保存 |
-| 站点发布 | 已上线 onet.game.quanttide.com：push main → OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
-| TapTap 上架 | `node scripts/pack-taptap.mjs` 出 H5 包，素材在 `docs/intro/`；CI 每次 push main 跑一遍规格核对并留存产物 |
+| 站点发布 | 已上线 onet.game.quanttide.com：打 tag（`v*`）→ OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
+| TapTap 上架 | App 1140579，`V-20261208` 审核中；`node scripts/pack-taptap.mjs` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
 
 ## 目录结构
 
@@ -18,7 +18,7 @@ qtgame-onet/
 ├── scripts/intro.mjs           图标/宣传图/实机截图/实机录屏生成与规格核对
 ├── scripts/pack-taptap.mjs     打 TapTap H5 包（根下只有一个 qtgame-onet/ 文件夹）
 ├── docs/intro/                 TapTap 上架素材（规格见该目录 README）
-├── .github/workflows/          deploy-site.yml（push main 发站 + 出 TapTap 包）
+├── .github/workflows/          deploy-site.yml（打 tag 发站 + 出 TapTap 包）
 ├── AGENTS.md                   AI 协作约定
 └── CHANGELOG.md                变更记录
 ```
@@ -32,7 +32,13 @@ python3 -m http.server 8080 --directory src
 
 ## 发布
 
-推到 main 即可，CI 把 `src/index.html` 上传为桶根的 `index.html` 并刷新 CDN。
+打 tag 即可：
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+CI 把 `src/index.html` 上传为桶根的 `index.html`、刷新 CDN，同时打出 TapTap 包与素材 artifact。
 
 ## 上架 TapTap
 
