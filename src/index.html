@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1712">
+<title>连连看 · 量潮</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f2a33c'/%3E%3Ctext x='32' y='45' font-size='30' font-family='sans-serif' font-weight='bold' text-anchor='middle' fill='%233a2a12'%3E%E8%BF%9E%3C/text%3E%3C/svg%3E">
+<style>
+  :root{
+    --bg:#1b1712; --panel:#2a231b; --line:#3a3128;
+    --ink:#f6ecdd; --dim:#a9977f; --hot:#f2a33c;
+    /* 盘面宽度：窄屏吃满，宽屏封顶，矮屏按高度收，保证 10:8 的盘面整块可见 */
+    --bw:min(96vw, 600px, 118vh);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%}
+  body{
+    margin:0; background:radial-gradient(120% 90% at 50% 0%,#2a231b 0%,#1b1712 60%);
+    color:var(--ink); font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    display:flex; align-items:center; justify-content:center; padding:16px 0 24px; overscroll-behavior:none;
+  }
+  .app{width:var(--bw); display:flex; flex-direction:column; gap:12px}
+
+  header{display:flex; align-items:flex-end; justify-content:space-between; gap:10px}
+  h1{margin:0; font-size:30px; letter-spacing:2px; line-height:1}
+  h1 small{display:block; margin-top:5px; font-size:11px; letter-spacing:1px; color:var(--dim); font-weight:400}
+  .scores{display:flex; gap:7px; align-items:center}
+  .score{min-width:74px; padding:7px 10px; border-radius:10px; background:var(--panel); border:1px solid var(--line); text-align:center}
+  .score b{display:block; font-size:17px; line-height:1.2; font-variant-numeric:tabular-nums}
+  .score span{font-size:10px; color:var(--dim); letter-spacing:1px}
+  .score.bump b{animation:bump .22s ease}
+  @keyframes bump{0%{transform:scale(1)}45%{transform:scale(1.18); color:var(--hot)}100%{transform:scale(1)}}
+
+  .status{display:flex; flex-direction:column; gap:6px}
+  .bar{height:6px; border-radius:3px; background:#221c15; border:1px solid var(--line); overflow:hidden}
+  .bar i{display:block; height:100%; width:100%; border-radius:3px;
+    background:linear-gradient(90deg,#f2a33c,#ef7448); transition:width .2s linear}
+  .bar.warn i{background:#ef4d48}
+  .meta{display:flex; justify-content:space-between; font-size:12px; color:var(--dim); letter-spacing:1px; font-variant-numeric:tabular-nums}
+
+  /* 盘面按 10:8 排布：外圈一圈空格，专门留给连线绕道；可见格子＝中间 8×6 */
+  .board{position:relative; width:100%; aspect-ratio:10/8}
+  .field{position:absolute; left:10%; top:12.5%; width:80%; height:75%;
+    border-radius:14px; background:var(--panel); border:1px solid var(--line);
+    box-shadow:inset 0 0 28px rgba(0,0,0,.35)}
+
+  .paths{position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+  .link{fill:none; stroke:var(--hot); stroke-width:.14; stroke-linecap:round; stroke-linejoin:round;
+    filter:drop-shadow(0 0 3px rgba(242,163,60,.85)); transition:opacity .24s ease}
+  .link.out{opacity:0}
+
+  .tiles{position:absolute; inset:0}
+  .tile{position:absolute; padding:0; border:0; background:none; cursor:pointer; font:inherit}
+  .tile i{position:absolute; inset:6%; display:flex; align-items:center; justify-content:center;
+    border-radius:22%; font-style:normal; line-height:1;
+    font-size:calc(var(--bw) / 10 * 0.52);
+    background:linear-gradient(#fff6e6,#efe0c6);
+    box-shadow:0 2px 0 rgba(0,0,0,.25), inset 0 1px 0 #fff;
+    transition:transform .1s ease, background .12s ease, box-shadow .12s ease}
+  .tile:active i{transform:scale(.94)}
+  .tile.on i{background:linear-gradient(#ffe2ac,#f2a33c);
+    box-shadow:0 0 0 2px var(--hot) inset, 0 0 16px rgba(242,163,60,.7), 0 2px 0 rgba(0,0,0,.25)}
+  .tile.hint i{animation:hint .5s ease infinite alternate}
+  @keyframes hint{from{background:linear-gradient(#fff6e6,#efe0c6); transform:scale(1)}
+    to{background:linear-gradient(#ffe2ac,#f2a33c); transform:scale(1.06)}}
+  .tile.gone{pointer-events:none}
+  .tile.gone i{animation:gone .2s ease forwards}
+  @keyframes gone{to{transform:scale(.2); opacity:0}}
+  .tile.pop i{animation:pop .24s ease}
+  @keyframes pop{0%{transform:scale(.4)}70%{transform:scale(1.08)}100%{transform:scale(1)}}
+
+  .float{position:absolute; transform:translate(-50%,-50%); font-weight:800; color:var(--hot);
+    font-size:calc(var(--bw) / 10 * 0.3); pointer-events:none; text-shadow:0 1px 4px rgba(0,0,0,.75);
+    animation:rise .7s ease forwards}
+  @keyframes rise{to{transform:translate(-50%,-170%); opacity:0}}
+
+  .tools{display:flex; gap:8px}
+  .tools button{flex:1; padding:11px 0; border-radius:10px; background:var(--panel);
+    border:1px solid var(--line); color:var(--ink); font:inherit; font-size:14px; cursor:pointer}
+  .tools button:active{background:#3a3128}
+  .tools button:disabled{opacity:.4}
+  .tools em{font-style:normal; color:var(--hot); font-size:12px; margin-left:2px}
+
+  .over{position:absolute; inset:0; display:none; flex-direction:column; align-items:center;
+    justify-content:center; gap:10px; padding:20px; text-align:center;
+    background:rgba(15,12,9,.86); border-radius:14px}
+  .over.on{display:flex}
+  .over b{font-size:22px; letter-spacing:1px}
+  .over p{margin:0; font-size:13px; color:var(--dim); line-height:1.8}
+  .over button{margin-top:8px; padding:10px 24px; border:0; border-radius:10px; cursor:pointer;
+    background:var(--hot); color:#2a1d08; font:inherit; font-size:15px; font-weight:700}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>连连看<small>ONET · 量潮</small></h1>
+    <div class="scores">
+      <div class="score" id="scoreBox"><b id="score">0</b><span id="scoreLabel">得分</span></div>
+      <div class="score"><b id="best">0</b><span>最高</span></div>
+    </div>
+  </header>
+
+  <div class="status">
+    <div class="bar" id="bar"><i id="timeBar"></i></div>
+    <div class="meta"><span id="left">24 对</span><span id="time">150s</span></div>
+  </div>
+
+  <div class="board" id="board">
+    <div class="field"></div>
+    <svg class="paths" id="paths" viewBox="0 0 10 8" preserveAspectRatio="none"></svg>
+    <div class="tiles" id="tiles"></div>
+    <div class="over" id="over">
+      <b id="overTitle"></b>
+      <p id="overText"></p>
+      <button id="again" type="button">再来一局</button>
+    </div>
+  </div>
+
+  <div class="tools">
+    <button id="hint" type="button">提示 <em id="hintLeft">3</em></button>
+    <button id="shuffle" type="button">洗牌 <em id="shuffleLeft">3</em></button>
+    <button id="restart" type="button">重开</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ---- 盘面 ----
+  var COLS = 8, ROWS = 6;            // 可见格子：48 块，24 对
+  var W = COLS + 2, H = ROWS + 2;    // 外圈一圈空道，连线允许从盘外绕
+  var PAIRS = COLS * ROWS / 2;
+  var SYM = ['🍎', '🍊', '🍋', '🍇', '🍉', '🍓', '🥝', '🍑', '🥥', '🍍', '🥕', '🌽'];
+  var TOTAL = 150;                   // 一局 150 秒
+  var HINTS = 3, SHUFFLES = 3;
+  var BEST_KEY = 'qtgame-onet-best';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var board = $('board'), tilesLayer = $('tiles'), svg = $('paths'), bar = $('bar');
+  var scoreEl = $('score'), scoreBox = $('scoreBox'), scoreLabel = $('scoreLabel'), bestEl = $('best');
+  var leftEl = $('left'), timeEl = $('time'), timeBar = $('timeBar');
+  var hintBtn = $('hint'), shuffleBtn = $('shuffle'), hintLeftEl = $('hintLeft'), shuffleLeftEl = $('shuffleLeft');
+  var over = $('over'), overTitle = $('overTitle'), overText = $('overText');
+
+  var grid, els, tilesLeft, score, best, combo, lastMatch, timeLeft, timer, lastTick;
+  var sel, hints, shuffles, running;
+
+  // ---- 布局：格子按盘面百分比摆，外圈同样占位 ----
+  function place(el, x, y) {
+    el.style.left = (x / W * 100) + '%';
+    el.style.top = (y / H * 100) + '%';
+    el.style.width = (100 / W) + '%';
+    el.style.height = (100 / H) + '%';
+  }
+
+  function makeTile(x, y, sym, pop) {
+    var el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'tile' + (pop ? ' pop' : '');
+    el.setAttribute('aria-label', sym);
+    el.innerHTML = '<i>' + sym + '</i>';
+    place(el, x, y);
+    el.addEventListener('click', function () { tap(x, y); });
+    tilesLayer.appendChild(el);
+    els[x + ',' + y] = el;
+  }
+
+  function shuffleArr(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  // ---- 路径：两折以内，允许绕盘外一圈 ----
+  function empty(x, y) { return x >= 0 && x < W && y >= 0 && y < H && !grid[y][x]; }
+  function hClear(y, x1, x2) {
+    var s = Math.min(x1, x2), e = Math.max(x1, x2);
+    for (var x = s + 1; x < e; x++) if (grid[y][x]) return false;
+    return true;
+  }
+  function vClear(x, y1, y2) {
+    var s = Math.min(y1, y2), e = Math.max(y1, y2);
+    for (var y = s + 1; y < e; y++) if (grid[y][x]) return false;
+    return true;
+  }
+
+  function findPath(a, b) {
+    if (a.y === b.y && hClear(a.y, a.x, b.x)) return [a, b];
+    if (a.x === b.x && vClear(a.x, a.y, b.y)) return [a, b];
+    // 一个拐角
+    if (empty(a.x, b.y) && hClear(a.y, a.x, b.x) && vClear(b.x, a.y, b.y)) return [a, { x: a.x, y: b.y }, b];
+    if (empty(b.x, a.y) && vClear(a.x, a.y, b.y) && hClear(b.y, a.x, b.x)) return [a, { x: b.x, y: a.y }, b];
+    // 两个拐角：先横后竖、先竖后横各扫一遍
+    var x, y;
+    for (x = 0; x < W; x++) {
+      if (x === a.x || x === b.x) continue;
+      if (!empty(x, a.y) || !empty(x, b.y)) continue;
+      if (hClear(a.y, a.x, x) && vClear(x, a.y, b.y) && hClear(b.y, x, b.x)) {
+        return [a, { x: x, y: a.y }, { x: x, y: b.y }, b];
+      }
+    }
+    for (y = 0; y < H; y++) {
+      if (y === a.y || y === b.y) continue;
+      if (!empty(a.x, y) || !empty(b.x, y)) continue;
+      if (vClear(a.x, a.y, y) && hClear(y, a.x, b.x) && vClear(b.x, y, b.y)) {
+        return [a, { x: a.x, y: y }, { x: b.x, y: y }, b];
+      }
+    }
+    return null;
+  }
+
+  function anyPair() {
+    var by = {}, y, x, s;
+    for (y = 1; y <= ROWS; y++) {
+      for (x = 1; x <= COLS; x++) {
+        s = grid[y][x];
+        if (!s) continue;
+        (by[s] = by[s] || []).push({ x: x, y: y });
+      }
+    }
+    for (var k in by) {
+      var list = by[k];
+      for (var i = 0; i < list.length; i++) {
+        for (var j = i + 1; j < list.length; j++) {
+          var p = findPath(list[i], list[j]);
+          if (p) return { a: list[i], b: list[j], path: p };
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---- 发牌 ----
+  function deal() {
+    var pool = [], i;
+    for (i = 0; i < PAIRS; i++) { var s = SYM[i % SYM.length]; pool.push(s, s); }
+    var spots = [], y, x;
+    for (y = 1; y <= ROWS; y++) for (x = 1; x <= COLS; x++) spots.push({ x: x, y: y });
+    var guard = 0;
+    do {
+      shuffleArr(pool);
+      for (i = 0; i < spots.length; i++) grid[spots[i].y][spots[i].x] = pool[i];
+      guard++;
+    } while (!anyPair() && guard < 200);   // 发牌就得有解，不然一上来就要洗
+    for (i = 0; i < spots.length; i++) makeTile(spots[i].x, spots[i].y, grid[spots[i].y][spots[i].x], false);
+  }
+
+  function shuffleBoard() {
+    var cells = [], syms = [], y, x, i;
+    for (y = 1; y <= ROWS; y++) for (x = 1; x <= COLS; x++) {
+      if (grid[y][x]) { cells.push({ x: x, y: y }); syms.push(grid[y][x]); }
+    }
+    var guard = 0;
+    do {
+      shuffleArr(syms);
+      for (i = 0; i < cells.length; i++) grid[cells[i].y][cells[i].x] = syms[i];
+      guard++;
+    } while (!anyPair() && guard < 300);
+    for (i = 0; i < cells.length; i++) {
+      var el = els[cells[i].x + ',' + cells[i].y];
+      if (!el) continue;
+      el.querySelector('i').textContent = grid[cells[i].y][cells[i].x];
+      el.classList.remove('pop');
+      void el.offsetWidth;
+      el.classList.add('pop');
+    }
+    dropSel();
+  }
+
+  // ---- 点选与消除 ----
+  function dropSel() {
+    if (sel && sel.el) sel.el.classList.remove('on');
+    sel = null;
+  }
+
+  function tap(x, y) {
+    if (!running || !grid[y][x]) return;
+    var el = els[x + ',' + y];
+    if (sel && sel.x === x && sel.y === y) { dropSel(); return; }
+    if (!sel || grid[sel.y][sel.x] !== grid[y][x]) { dropSel(); sel = { x: x, y: y, el: el }; el.classList.add('on'); return; }
+    var path = findPath({ x: sel.x, y: sel.y }, { x: x, y: y });
+    if (!path) { dropSel(); sel = { x: x, y: y, el: el }; el.classList.add('on'); return; }
+    remove(sel, { x: x, y: y }, path);
+  }
+
+  function remove(a, b, path) {
+    dropSel();
+    drawPath(path);
+    grid[a.y][a.x] = 0;
+    grid[b.y][b.x] = 0;
+    [a, b].forEach(function (p) {
+      var el = els[p.x + ',' + p.y];
+      if (!el) return;
+      delete els[p.x + ',' + p.y];
+      el.classList.add('gone');
+      setTimeout(function () { el.remove(); }, 220);
+    });
+    tilesLeft--;
+
+    var now = Date.now();
+    combo = (now - lastMatch < 3000) ? combo + 1 : 1;
+    lastMatch = now;
+    var gain = 100 + (combo > 1 ? Math.min(200, 50 * (combo - 1)) : 0);
+    score += gain;
+    floatText(a, '+' + gain + (combo > 1 ? '×' + combo : ''));
+    paint();
+
+    if (!tilesLeft) { win(); return; }
+    if (!anyPair()) shuffleBoard();     // 连着连着没得连了，自动洗，不收费
+  }
+
+  function drawPath(path) {
+    var pts = path.map(function (p) { return (p.x + 0.5) + ',' + (p.y + 0.5); }).join(' ');
+    var line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    line.setAttribute('points', pts);
+    line.setAttribute('class', 'link');
+    svg.appendChild(line);
+    setTimeout(function () { line.classList.add('out'); }, 240);
+    setTimeout(function () { line.remove(); }, 540);
+  }
+
+  function floatText(p, text) {
+    var f = document.createElement('div');
+    f.className = 'float';
+    f.textContent = text;
+    f.style.left = ((p.x + 0.5) / W * 100) + '%';
+    f.style.top = ((p.y + 0.5) / H * 100) + '%';
+    tilesLayer.appendChild(f);
+    setTimeout(function () { f.remove(); }, 700);
+  }
+
+  // ---- 面板 ----
+  function paint() {
+    scoreEl.textContent = score;
+    if (score > best) { best = score; try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {} }
+    bestEl.textContent = best;
+    leftEl.textContent = tilesLeft + ' 对';
+    scoreLabel.textContent = combo > 1 && running ? '连击 ×' + combo : '得分';
+    hintLeftEl.textContent = hints;
+    shuffleLeftEl.textContent = shuffles;
+    hintBtn.disabled = hints <= 0 || !running;
+    shuffleBtn.disabled = shuffles <= 0 || !running;
+    scoreBox.classList.remove('bump');
+    void scoreBox.offsetWidth;
+    scoreBox.classList.add('bump');
+  }
+
+  function paintTime() {
+    timeEl.textContent = Math.ceil(timeLeft) + 's';
+    timeBar.style.width = Math.max(0, timeLeft / TOTAL * 100) + '%';
+    bar.classList.toggle('warn', timeLeft <= 20);
+  }
+
+  function tick() {
+    var now = Date.now();
+    var dt = (now - lastTick) / 1000;
+    lastTick = now;
+    if (!running) return;
+    timeLeft = Math.max(0, timeLeft - dt);
+    paintTime();
+    if (timeLeft <= 0) lose();
+  }
+
+  function stopClock() {
+    running = false;
+    if (timer) { clearInterval(timer); timer = null; }
+  }
+
+  function win() {
+    stopClock();
+    var left = Math.ceil(timeLeft);
+    var bonus = left * 10;
+    score += bonus;
+    paint();
+    overTitle.textContent = '清空了';
+    overText.textContent = '用了 ' + (TOTAL - left) + ' 秒，剩下的 ' + left + ' 秒折 ' + bonus + ' 分，本局 ' + score + ' 分。';
+    over.classList.add('on');
+  }
+
+  function lose() {
+    stopClock();
+    paint();
+    overTitle.textContent = '时间到了';
+    overText.textContent = '还剩 ' + tilesLeft + ' 对没连上，本局 ' + score + ' 分。';
+    over.classList.add('on');
+  }
+
+  // ---- 开一局 ----
+  function start() {
+    stopClock();
+    grid = [];
+    for (var y = 0; y < H; y++) grid.push(new Array(W).fill(0));
+    tilesLayer.innerHTML = '';
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    els = {};
+    sel = null;
+    score = 0; combo = 1; lastMatch = 0;
+    tilesLeft = PAIRS;
+    timeLeft = TOTAL;
+    hints = HINTS; shuffles = SHUFFLES;
+    running = true;
+    over.classList.remove('on');
+    deal();
+    paint();
+    paintTime();
+    lastTick = Date.now();
+    timer = setInterval(tick, 200);
+  }
+
+  // ---- 按钮 ----
+  hintBtn.addEventListener('click', function () {
+    if (!running || hints <= 0) return;
+    var p = anyPair();
+    if (!p) { shuffleBoard(); return; }
+    hints--;
+    dropSel();
+    [p.a, p.b].forEach(function (q) {
+      var el = els[q.x + ',' + q.y];
+      if (!el) return;
+      el.classList.add('hint');
+      setTimeout(function () { el.classList.remove('hint'); }, 1500);
+    });
+    paint();
+  });
+
+  shuffleBtn.addEventListener('click', function () {
+    if (!running || shuffles <= 0) return;
+    shuffles--;
+    shuffleBoard();
+    paint();
+  });
+
+  $('restart').addEventListener('click', start);
+  $('again').addEventListener('click', start);
+
+  best = 0;
+  try { best = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+  start();
+})();
+</script>
+</body>
+</html>
