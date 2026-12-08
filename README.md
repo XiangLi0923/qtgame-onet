@@ -17,6 +17,7 @@ qtgame-onet/
 ├── src/index.html              整局游戏（单文件，零外部依赖）
 ├── scripts/intro.mjs           图标/宣传图/实机截图/实机录屏生成与规格核对
 ├── scripts/pack-taptap.mjs     打 TapTap H5 包（根下只有一个 qtgame-onet/ 文件夹）
+├── tests/playtest.mjs          玩法试玩器：三个水平的机器人打真游戏，出难度与阻力数字
 ├── docs/intro/                 TapTap 上架素材（规格见该目录 README）
 ├── .github/workflows/          deploy-site.yml（打 tag 发站 + 出 TapTap 包）
 ├── AGENTS.md                   AI 协作约定
@@ -28,6 +29,8 @@ qtgame-onet/
 ```bash
 python3 -m http.server 8080 --directory src
 # 打开 http://127.0.0.1:8080/
+
+npm run playtest        # 玩法试玩器：三个水平的机器人打真游戏，详见 tests/README.md
 ```
 
 ## 发布
