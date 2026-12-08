@@ -1,5 +1,17 @@
 # 变更记录
 
+## v0.3.0（未发布）
+
+### Added
+
+- 看广告换提示/洗牌（照 `qtgame-tycoon` 那套）：提示或洗牌耗尽后，工具栏下方亮起「看广告 +1」，每种资源每局最多换 2 次，封顶防刷；不动三关时长与通关判定，零广告仍可通关。激励视频走 TapTap 容器 `tap.createRewardedVideoAd` 单例，只认 `onClose` 的 `isEnded` 发奖，中途关掉不给；进局先 `load()` 备着，播放失败重试一次，再失败只提示不卡玩法
+- 平台开关 `window.QT_FLAGS`：`src/index.html` 默认 `{"ads":false,"adUnitId":""}`，官网与本地双击打开走 3 秒演示位（看完自动 +1，玩法不拦）；`scripts/pack-taptap.mjs` 打包 TapTap 时注入 `{"ads":true,"adUnitId":...}`，id 从 `TAPTAP_REWARDED_AD_UNIT_ID` 读，不进仓库
+- CI 硬闸：`deploy-site.yml` 的 taptap job 缺 `secrets.TAPTAP_REWARDED_AD_UNIT_ID` 直接失败（防静默退回演示位少收入），包体自检同时核对 zip 结构、`ads:true` 与广告位 id 都注入
+
+### Changed
+
+- 素材按新界面重出：底部工具栏下多一行广告入口，截图与录屏随之作废重做（`node scripts/intro.mjs`）
+
 ## v0.2.0
 
 ### Added

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1b1712">
 <title>连连看 · 量潮</title>
+<!-- 平台发布版本的开关表：单文件默认演示位，TapTap 打包时由 scripts/pack-taptap.mjs 注入真实广告位 -->
+<script>window.QT_FLAGS = window.QT_FLAGS || {"ads":false,"adUnitId":""};</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f2a33c'/%3E%3Ctext x='32' y='45' font-size='30' font-family='sans-serif' font-weight='bold' text-anchor='middle' fill='%233a2a12'%3E%E8%BF%9E%3C/text%3E%3C/svg%3E">
 <style>
   :root{
@@ -99,6 +101,26 @@
   .tools button:disabled{opacity:.4}
   .tools em{font-style:normal; color:var(--hot); font-size:12px; margin-left:2px}
 
+  /* 广告入口：用完才亮，不占正常工具栏；只换提示/洗牌，不动时间与通关判定 */
+  .adline{display:flex; align-items:center; gap:6px; margin-top:2px}
+  .adline span{flex:1; font-size:11px; color:var(--dim); line-height:1.4}
+  .adline button{padding:7px 9px; border-radius:9px; background:var(--panel);
+    border:1px solid var(--line); color:var(--hot); font:inherit; font-size:12px; white-space:nowrap; cursor:pointer}
+  .adline button:active{background:#3a3128}
+  .adline button:disabled{opacity:.35}
+  /* 激励视频演示位：未接广告位时顶 3 秒，不拦玩法（照 qtgame-tycoon 的降级约定） */
+  .ad-mask{position:fixed; inset:0; z-index:9999; background:rgba(15,12,9,.86);
+    display:flex; align-items:center; justify-content:center; padding:24px}
+  .ad-box{width:100%; max-width:300px; background:linear-gradient(#fff6e6,#efe0c6);
+    border:2px solid var(--hot); border-radius:16px; padding:18px; text-align:center; color:#3a2a12}
+  .ad-tag{font-size:10px; color:#9a6a34; letter-spacing:2px; font-weight:700}
+  .ad-emoji{width:54px; height:54px; margin:10px auto 6px; border-radius:50%;
+    background:linear-gradient(135deg,#ffd45e,#ef7448); color:#fff;
+    font-size:26px; line-height:54px; text-align:center}
+  .ad-title{font-size:17px; font-weight:800; color:#7a3a18}
+  .ad-sub{font-size:11px; color:#8a7050; line-height:1.6; margin:8px 0}
+  .ad-count{font-size:26px; font-weight:800; color:#b8451f}
+
   .over{position:absolute; inset:0; display:none; flex-direction:column; align-items:center;
     justify-content:center; gap:10px; padding:20px; text-align:center;
     background:rgba(15,12,9,.86); border-radius:14px}
@@ -142,11 +164,21 @@
     <button id="mute" type="button">音效开</button>
     <button id="bgm" type="button">音乐开</button>
   </div>
+
+  <div class="adline" id="adline">
+    <span id="adHintText">提示用完？看广告换 1 次</span>
+    <button id="adHint" type="button" disabled>看广告 · 提示 +1</button>
+    <button id="adShuffle" type="button" disabled>看广告 · 洗牌 +1</button>
+  </div>
 </div>
 
 <script>
 (function () {
   'use strict';
+
+  // ---- 平台开关：构建期注入，运行期只读。ads 关掉或没广告位就退回演示位，玩法照旧 ----
+  var FLAGS = window.QT_FLAGS || { ads: false, adUnitId: '' };
+  var AD_LIMIT = 2;   // 每局每种资源最多靠广告补 2 次，封顶防刷；零广告仍可通关
 
   // ---- 盘面 ----
   var COLS = 8, ROWS = 6;            // 可见格子：48 块，24 对
@@ -170,10 +202,12 @@
   var leftEl = $('left'), timeEl = $('time'), timeBar = $('timeBar');
   var hintBtn = $('hint'), shuffleBtn = $('shuffle'), hintLeftEl = $('hintLeft'), shuffleLeftEl = $('shuffleLeft');
   var over = $('over'), overTitle = $('overTitle'), overText = $('overText');
+  var adHintBtn = $('adHint'), adShuffleBtn = $('adShuffle'), adHintText = $('adHintText');
 
   var grid, els, tilesLeft, score, best, combo, lastMatch, timeLeft, timer, lastTick, lastSec;
   var sel, hints, shuffles, running;
   var level = 0, ice = {}, pendingNext = false;
+  var adUsed = { hint: 0, shuffle: 0 }, adPending = null;
 
   // ---- 声音：全部 WebAudio 现合成，不引音频文件 ----
   // TapTap 包只搬 index.html（scripts/pack-taptap.mjs），放 mp3 进不了包，所以连 BGM 也靠合成。
@@ -523,6 +557,11 @@
     shuffleLeftEl.textContent = shuffles;
     hintBtn.disabled = hints <= 0 || !running;
     shuffleBtn.disabled = shuffles <= 0 || !running;
+    // 广告入口只在对应资源耗尽、且没到每局上限时才亮；用完即灭，平常不占视觉
+    adHintBtn.disabled = !running || hints > 0 || adUsed.hint >= AD_LIMIT;
+    adShuffleBtn.disabled = !running || shuffles > 0 || adUsed.shuffle >= AD_LIMIT;
+    adHintText.textContent = adUsed.hint >= AD_LIMIT ? '本局广告换取已用完'
+      : (hints > 0 ? '提示还剩 ' + hints + ' 次，用完可看广告换' : '提示用完？看广告换 1 次');
     scoreBox.classList.remove('bump');
     void scoreBox.offsetWidth;
     scoreBox.classList.add('bump');
@@ -640,11 +679,13 @@
     level = 0; pendingNext = false;
     score = 0; combo = 1; lastMatch = 0;
     hints = HINTS; shuffles = SHUFFLES;
+    adUsed = { hint: 0, shuffle: 0 }; adPending = null;
     resetBoard();
     over.classList.remove('on');
     $('again').textContent = '再来一局';
     beginRun(LEVELS[0].secs);
     if (actx) bgmStart();      // 首次交互已解锁音频，开局就把 BGM 续上
+    primeAd();                 // 开局先备好广告，别等玩家点了才 load
   }
 
   function continueLevel() {
@@ -654,6 +695,71 @@
     over.classList.remove('on');
     $('again').textContent = '再来一局';
     beginRun(LEVELS[level].secs);
+  }
+
+  // ---- 广告：只换提示/洗牌，不碰时间与通关判定 ----
+  // 平台激励视频：ads 开关 + 广告位 id + 容器能力三者齐备才走真实广告；
+  // 官网、本地、未填 id 一律退回 3 秒演示位，玩法不被拦（照 qtgame-tycoon 的降级约定）。
+  var rewardedAd = null;
+  function platformAdReady() {
+    return !!FLAGS.ads && !!FLAGS.adUnitId &&
+      typeof tap !== 'undefined' && tap && typeof tap.createRewardedVideoAd === 'function';
+  }
+  function grantAd(kind) {
+    adUsed[kind]++;
+    if (kind === 'hint') hints++; else shuffles++;
+    paint();
+  }
+  function ensureAd() {
+    if (rewardedAd) return rewardedAd;
+    rewardedAd = tap.createRewardedVideoAd({ adUnitId: FLAGS.adUnitId });
+    rewardedAd.onClose(function (res) {
+      // 不能在这里捕获 kind：ensureAd 在开局 primeAd 时就建好实例，那时 adPending 还是 null。
+      // 回调触发时 adPending 已是本次 playAd 设的值，实时读才对。
+      if (res && res.isEnded && adPending) grantAd(adPending);
+      else if (res && res.isEnded) floatText({ x: 4, y: 3 }, '看完才算');
+      adPending = null;
+    });
+    rewardedAd.onError(function () { adPending = null; floatText({ x: 4, y: 3 }, '稍后再试'); });
+    return rewardedAd;
+  }
+  // 进局先 load 备着：点了才 load 会把「暂无广告」暴露在外，第一次失败玩家就不点了
+  function primeAd() {
+    if (!platformAdReady() || rewardedAd) return;
+    try { ensureAd().load(); } catch (e) {}
+  }
+  function playAd(kind) {
+    if (!running || adUsed[kind] >= AD_LIMIT) return;
+    if (kind === 'hint' && hints > 0) return;
+    if (kind === 'shuffle' && shuffles > 0) return;
+    adPending = kind;
+    if (!platformAdReady()) { playAdDemo(kind); return; }
+    ensureAd();
+    rewardedAd.show().catch(function () {
+      rewardedAd.load().then(function () { return rewardedAd.show(); })
+        .catch(function () { adPending = null; floatText({ x: 4, y: 3 }, '暂无广告'); });
+    });
+  }
+  function playAdDemo(kind) {
+    var mask = document.createElement('div');
+    mask.className = 'ad-mask';
+    mask.innerHTML = '<div class="ad-box"><div class="ad-tag">激 励 视 频 · 演 示 位</div>' +
+      '<div class="ad-emoji">🍊</div><div class="ad-title">量潮 · 连连看</div>' +
+      '<div class="ad-sub">未接广告位时演示 3 秒后自动加次数；开通广告位的版本播放真实广告。</div>' +
+      '<div class="ad-count" id="adCount">3</div></div>';
+    document.body.appendChild(mask);
+    var left = 3;
+    var tick = setInterval(function () {
+      left -= 1;
+      var c = $('adCount');
+      if (c) c.textContent = left > 0 ? String(left) : '✓';
+      if (left <= 0) {
+        clearInterval(tick);
+        if (mask.parentNode) mask.parentNode.removeChild(mask);
+        grantAd(kind);
+        adPending = null;
+      }
+    }, 1000);
   }
 
   // ---- 按钮 ----
@@ -680,6 +786,9 @@
     sfx.shuffle();
     paint();
   });
+
+  adHintBtn.addEventListener('click', function () { playAd('hint'); });
+  adShuffleBtn.addEventListener('click', function () { playAd('shuffle'); });
 
   $('restart').addEventListener('click', start);
   $('again').addEventListener('click', function () {

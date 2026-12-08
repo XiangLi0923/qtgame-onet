@@ -96,16 +96,37 @@ jobs:
       - name: 核对上架素材
         run: node scripts/intro.mjs check
 
+      # 缺广告位 id 直接失败：否则会静默退回演示位，线上少一份收入（照 qtgame-tycoon 的 CI 闸）
+      - name: 广告位硬闸
+        env:
+          AD_UNIT_ID: ${{ secrets.TAPTAP_REWARDED_AD_UNIT_ID }}
+        run: |
+          if [ -z "$AD_UNIT_ID" ]; then
+            echo "缺 secrets.TAPTAP_REWARDED_AD_UNIT_ID，TapTap 包会退回演示位，发版中止"
+            exit 1
+          fi
+          echo "广告位 id 已配置"
+
       - name: Build TapTap
+        env:
+          TAPTAP_REWARDED_AD_UNIT_ID: ${{ secrets.TAPTAP_REWARDED_AD_UNIT_ID }}
         run: node scripts/pack-taptap.mjs "${{ github.ref_name }}"
 
       # zip 结构是平台硬要求：根下只有一个游戏文件夹，index.html 在该文件夹第一层
-      - name: Zip 结构自检
+      # 同时核对广告开关与 id 都注入了，别让静默降级溜进线上包
+      - name: 包体自检（结构 + 广告注入）
+        env:
+          AD_UNIT_ID: ${{ secrets.TAPTAP_REWARDED_AD_UNIT_ID }}
         run: |
           zipfile=$(ls qtgame-onet-taptap-*.zip | head -1)
           unzip -l "$zipfile" | grep -qE ' qtgame-onet/index\.html$' \
             || { echo "$zipfile 里没有 qtgame-onet/index.html，结构不合平台要求"; exit 1; }
-          echo "包体：$zipfile"
+          html=$(unzip -p "$zipfile" qtgame-onet/index.html)
+          echo "$html" | grep -q '"ads":true' \
+            || { echo "广告开关没注入"; exit 1; }
+          echo "$html" | grep -q "$AD_UNIT_ID" \
+            || { echo "广告位 id 没注入"; exit 1; }
+          echo "包体：$zipfile（结构、广告注入均通过）"
 
       - uses: actions/upload-artifact@v4
         with:

@@ -7,6 +7,7 @@
 | 模块 | 状态 |
 |------|------|
 | 对局（`src/index.html`） | 可玩：一局三关（12/14/16 种图案、75/60/45 秒，第 2 关起 4/8 块冰冻），两折以内连线、提示 3 次、洗牌 3 次、死锁自动洗牌、3 秒连击加分、末段倒计时提醒（阈值随关卡时长收窄）、合成音效与 BGM（各有开关）、最高分本地保存 |
+| 广告 | 提示/洗牌耗尽后可看广告各 +1（每局每种最多 2 次），不动时长与通关判定，零广告仍可通关；TapTap 包走平台激励视频，官网与本地走 3 秒演示位（照 `qtgame-tycoon` 那套） |
 | 站点发布 | 已上线 onet.game.quanttide.com：打 tag（`v*`）→ OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
 | TapTap 上架 | App 1140579：`V-20261208`、`V-20261208-1`（v0.1.1）已上线；v0.2.0 提审为 `V-20261208-2`，审核中。`node scripts/pack-taptap.mjs v0.2.0` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
 
@@ -23,6 +24,8 @@ qtgame-onet/
 ├── AGENTS.md                   AI 协作约定
 └── CHANGELOG.md                变更记录
 ```
+
+广告位 id 属账号数据，不进仓库：打包 TapTap 时用 `TAPTAP_REWARDED_AD_UNIT_ID` 传入，CI 缺该 secret 直接失败。官网构建保持 `ads:false`，本地双击打开为 3 秒演示位。
 
 ## 本地运行
 
