@@ -238,14 +238,17 @@ function verdict(rows) {
 
   const fast = by['快手'], mid = by['普通'], slow = by['慢手']
   if (mid) {
-    line(mid.winRate >= 20 && mid.winRate <= 80,
-      `普通玩家通关率 ${mid.winRate}%（红线 20–80%）${mid.winRate < 20 ? '：劝退' : mid.winRate > 80 ? '：闭眼过，没挑战' : ''}`)
+    line(mid.winRate >= 60,
+      `普通玩家通关率 ${mid.winRate}%（红线 ≥60%，一般人得赢得下）${mid.winRate < 60 ? '：劝退' : ''}`)
     const dur = avg(mid.levelTimes) * 3
     line(dur >= 45 && dur <= 180, `普通玩家一局约 ${Math.round(dur)} 秒（红线 45–180 秒）`)
     const drop = mid.levelRate[2] < mid.levelRate[0] * 0.85
     line(drop, `普通玩家分关通过率 L1 ${mid.levelRate[0]}% → L2 ${mid.levelRate[1]}% → L3 ${mid.levelRate[2]}%${drop ? '' : '：三关几乎一样，难度递进没起作用'}`)
-    const slackOk = mid.slackPct.every((p) => p < 50)
-    line(slackOk, `普通玩家过关时平均还剩 ${mid.slackPct.join('% / ')}% 的时间（红线各关 <50%，剩得多就是给太宽）`)
+    // 余量线：机器人是快玩家的下限，压到 50% 以下真人就没活路了——只看逐关收紧、末关够紧
+    const [s1, s2, s3] = mid.slackPct
+    const ramp = s1 > s2 && s2 > s3
+    line(ramp && s3 <= 50,
+      `普通玩家过关余量 L1 剩 ${s1}% → L2 剩 ${s2}% → L3 剩 ${s3}%（红线：逐关递减且末关 ≤50%）${ramp ? '' : '：没有递减，难度递进没起作用'}`)
     line(mid.autoShuffles < 2, `普通玩家每局死锁自动洗牌 ${mid.autoShuffles.toFixed(1)} 次（红线 <2，多了就是老在卡盘）`)
     line(mid.hintsUsed + mid.shufflesUsed <= 2,
       `普通玩家每局用掉提示 ${mid.hintsUsed.toFixed(1)} + 洗牌 ${mid.shufflesUsed.toFixed(1)} 次（红线合计 ≤2，次次见底说明太难）`)
