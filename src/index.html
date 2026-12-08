@@ -155,10 +155,11 @@
   var SYM = ['🍎', '🍊', '🍋', '🍇', '🍉', '🍓', '🥝', '🍑', '🥥', '🍍', '🥕', '🌽', '🍒', '🍐', '🥑', '🫐'];
   // 一局三关：图案越多越难认、时间逐关收紧，第 2 关起落冰冻块
   // 图案分配：48 块 = a 种各 4 块 + b 种各 2 块，解出来 a = 24 - T，b = 2T - 24
+  // 时长依据 tests/playtest.mjs：普通档逐关用时约 24/22/30 秒，75/60/45 逐关收紧且末关会失手
   var LEVELS = [
-    { syms: 12, secs: 90, ice: 0 },
-    { syms: 14, secs: 80, ice: 4 },
-    { syms: 16, secs: 70, ice: 8 }
+    { syms: 12, secs: 75, ice: 0 },
+    { syms: 14, secs: 60, ice: 4 },
+    { syms: 16, secs: 45, ice: 8 }
   ];
   var HINTS = 3, SHUFFLES = 3;
   var BEST_KEY = 'qtgame-onet-best';
@@ -531,8 +532,10 @@
     var s = Math.ceil(timeLeft);
     timeEl.textContent = s + 's';
     timeBar.style.width = Math.max(0, timeLeft / LEVELS[level].secs * 100) + '%';
-    var warn = running && timeLeft <= 20 && timeLeft > 0;   // 20 秒起：条与秒数开始跳
-    var hot = running && s <= 10 && timeLeft > 0;           // 10 秒起：再叠一圈红边
+    var warnAt = Math.min(20, LEVELS[level].secs * 0.3);   // 提醒阈值跟着关卡时长收窄，末关 45 秒不能过半就报警
+    var hotAt = Math.min(10, LEVELS[level].secs * 0.15);
+    var warn = running && timeLeft <= warnAt && timeLeft > 0;
+    var hot = running && timeLeft <= hotAt && timeLeft > 0;
     bar.classList.toggle('warn', warn);
     bar.classList.toggle('press', warn);
     timeEl.classList.toggle('press', warn);
@@ -547,12 +550,14 @@
     timeLeft = Math.max(0, timeLeft - dt);
     paintTime();
     if (timeLeft <= 0) { lose(); return; }
-    // 秒数一变就响：20 秒起轻声滴答，10 秒起催得更急，跨过 20 / 10 各给两声提醒
+    // 秒数一变就响：末段滴答，跨过提醒线各给两声（阈值随关卡时长收窄）
     var s = Math.ceil(timeLeft);
     if (s !== lastSec) {
-      if (lastSec > 20 && s <= 20) sfx.warn();
-      if (lastSec > 10 && s <= 10) sfx.warn();
-      if (s <= 10) sfx.tick(true); else if (s <= 20) sfx.tick(false);
+      var warnAt = Math.min(20, LEVELS[level].secs * 0.3);
+      var hotAt = Math.min(10, LEVELS[level].secs * 0.15);
+      if (lastSec > warnAt && s <= warnAt) sfx.warn();
+      if (lastSec > hotAt && s <= hotAt) sfx.warn();
+      if (s <= hotAt) sfx.tick(true); else if (s <= warnAt) sfx.tick(false);
       lastSec = s;
     }
     // 连击只在连消期间挂 3 秒，过了就把标签退回「得分」，别让它一直杵着
