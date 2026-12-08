@@ -37,7 +37,17 @@
   .bar i{display:block; height:100%; width:100%; border-radius:3px;
     background:linear-gradient(90deg,#f2a33c,#ef7448); transition:width .2s linear}
   .bar.warn i{background:#ef4d48}
+  .bar.press i{animation:barPress .7s ease-in-out infinite alternate}
+  @keyframes barPress{from{opacity:1}to{opacity:.35}}
   .meta{display:flex; justify-content:space-between; font-size:12px; color:var(--dim); letter-spacing:1px; font-variant-numeric:tabular-nums}
+  #time{display:inline-block}
+  #time.press{font-size:20px; font-weight:800; color:#ef4d48; letter-spacing:2px;
+    animation:tickPress .7s ease-in-out infinite alternate}
+  @keyframes tickPress{from{transform:scale(1)}to{transform:scale(1.14)}}
+  /* 最后 10 秒四边泛红：只描边，不压暗盘面 */
+  body.urgent .app::after{content:""; position:fixed; inset:0; pointer-events:none; z-index:9;
+    box-shadow:inset 0 0 70px rgba(239,77,72,.6); animation:edgeGlow .9s ease-in-out infinite alternate}
+  @keyframes edgeGlow{from{opacity:.3}to{opacity:1}}
 
   /* 盘面按 10:8 排布：外圈一圈空格，专门留给连线绕道；可见格子＝中间 8×6 */
   .board{position:relative; width:100%; aspect-ratio:10/8}
@@ -75,9 +85,9 @@
     animation:rise .7s ease forwards}
   @keyframes rise{to{transform:translate(-50%,-170%); opacity:0}}
 
-  .tools{display:flex; gap:8px}
+  .tools{display:flex; gap:6px}
   .tools button{flex:1; padding:11px 0; border-radius:10px; background:var(--panel);
-    border:1px solid var(--line); color:var(--ink); font:inherit; font-size:14px; cursor:pointer}
+    border:1px solid var(--line); color:var(--ink); font:inherit; font-size:13px; white-space:nowrap; cursor:pointer}
   .tools button:active{background:#3a3128}
   .tools button:disabled{opacity:.4}
   .tools em{font-style:normal; color:var(--hot); font-size:12px; margin-left:2px}
@@ -122,6 +132,8 @@
     <button id="hint" type="button">提示 <em id="hintLeft">3</em></button>
     <button id="shuffle" type="button">洗牌 <em id="shuffleLeft">3</em></button>
     <button id="restart" type="button">重开</button>
+    <button id="mute" type="button">音效开</button>
+    <button id="bgm" type="button">音乐开</button>
   </div>
 </div>
 
@@ -145,8 +157,114 @@
   var hintBtn = $('hint'), shuffleBtn = $('shuffle'), hintLeftEl = $('hintLeft'), shuffleLeftEl = $('shuffleLeft');
   var over = $('over'), overTitle = $('overTitle'), overText = $('overText');
 
-  var grid, els, tilesLeft, score, best, combo, lastMatch, timeLeft, timer, lastTick;
+  var grid, els, tilesLeft, score, best, combo, lastMatch, timeLeft, timer, lastTick, lastSec;
   var sel, hints, shuffles, running;
+
+  // ---- 声音：全部 WebAudio 现合成，不引音频文件 ----
+  // TapTap 包只搬 index.html（scripts/pack-taptap.mjs），放 mp3 进不了包，所以连 BGM 也靠合成。
+  var MUTE_KEY = 'qtgame-onet-muted', BGM_KEY = 'qtgame-onet-bgm';
+  var muted = false, bgmOn = true;
+  var muteBtn = $('mute'), bgmBtn = $('bgm');
+  var actx = null, bgmTimer = null, bgmStep = 0;
+
+  function audio() {
+    if (actx) { if (actx.state === 'suspended') actx.resume(); return actx; }
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      actx = new AC();
+    } catch (e) { return null; }
+    return actx;
+  }
+
+  function blip(freq, dur, type, vol, delay) {
+    var ac = audio();
+    if (!ac) return;
+    try {
+      var o = ac.createOscillator(), g = ac.createGain();
+      o.type = type || 'sine';
+      o.frequency.value = freq;
+      o.connect(g); g.connect(ac.destination);
+      var t = ac.currentTime + (delay || 0);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol || 0.06, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.start(t); o.stop(t + dur + 0.03);
+    } catch (e) {}
+  }
+
+  // 音效走这道门：静音键一关全哑
+  function tone(freq, dur, type, vol, delay) {
+    if (muted) return;
+    blip(freq, dur, type, vol, delay);
+  }
+
+  var sfx = {
+    pick: function () { tone(560, 0.07, 'sine', 0.05); },
+    clear: function (n) {
+      var f = 700 + Math.min(n, 6) * 60;
+      tone(f, 0.09, 'triangle', 0.06);
+      tone(f * 1.5, 0.14, 'sine', 0.05, 0.06);
+    },
+    hint: function () { tone(880, 0.08, 'sine', 0.05); tone(1180, 0.12, 'sine', 0.04, 0.08); },
+    shuffle: function () { tone(420, 0.10, 'triangle', 0.05); tone(320, 0.12, 'triangle', 0.05, 0.09); },
+    win: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.26, 'triangle', 0.07, i * 0.11); }); },
+    lose: function () { [392, 330, 262].forEach(function (f, i) { tone(f, 0.3, 'sawtooth', 0.045, i * 0.14); }); },
+    warn: function () { tone(760, 0.10, 'square', 0.05); tone(760, 0.10, 'square', 0.05, 0.16); },
+    tick: function (hot) { tone(hot ? 900 : 660, 0.05, 'square', hot ? 0.05 : 0.035); }
+  };
+
+  // ---- 背景音乐：五声音阶的慢琶音，八个音一循环 ----
+  var BGM_SCALE = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25];   // C D E G A C
+  var BGM_SEQ = [3, 1, 4, 2, 5, 3, 4, 1, 3, 1, 4, 2, 5, 4, 3, 0];
+
+  function bgmTick() {
+    if (!bgmOn) return;
+    var i = bgmStep % BGM_SEQ.length;
+    blip(BGM_SCALE[BGM_SEQ[i]], 0.5, 'sine', 0.022);        // 旋律
+    if (i === 0) blip(130.81, 3.2, 'triangle', 0.020);      // 低音垫，两小节换一次根音
+    if (i === 8) blip(174.61, 3.2, 'triangle', 0.018);
+    bgmStep++;
+  }
+
+  function bgmStart() {
+    if (bgmTimer || !bgmOn) return;
+    bgmTick();
+    bgmTimer = setInterval(bgmTick, 560);
+  }
+
+  function bgmStop() {
+    if (bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; }
+  }
+
+  function paintSound() {
+    muteBtn.textContent = muted ? '音效关' : '音效开';
+    bgmBtn.textContent = bgmOn ? '音乐开' : '音乐关';
+  }
+
+  try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) {}
+  try { bgmOn = localStorage.getItem(BGM_KEY) !== '0'; } catch (e) {}
+  paintSound();
+
+  muteBtn.addEventListener('click', function () {
+    muted = !muted;
+    try { localStorage.setItem(MUTE_KEY, muted ? '1' : '0'); } catch (e) {}
+    paintSound();
+    if (!muted) sfx.pick();          // 开回来时响一声，确认有声音
+  });
+
+  bgmBtn.addEventListener('click', function () {
+    bgmOn = !bgmOn;
+    try { localStorage.setItem(BGM_KEY, bgmOn ? '1' : '0'); } catch (e) {}
+    paintSound();
+    if (bgmOn) bgmStart(); else bgmStop();
+  });
+
+  // 浏览器不许没交互就出声：第一次按下屏幕时建 AudioContext，并把 BGM 起上
+  document.addEventListener('pointerdown', function () {
+    audio();
+    bgmStart();
+  }, { once: true });
 
   // ---- 布局：格子按盘面百分比摆，外圈同样占位 ----
   function place(el, x, y) {
@@ -282,9 +400,9 @@
     if (!running || !grid[y][x]) return;
     var el = els[x + ',' + y];
     if (sel && sel.x === x && sel.y === y) { dropSel(); return; }
-    if (!sel || grid[sel.y][sel.x] !== grid[y][x]) { dropSel(); sel = { x: x, y: y, el: el }; el.classList.add('on'); return; }
+    if (!sel || grid[sel.y][sel.x] !== grid[y][x]) { dropSel(); sel = { x: x, y: y, el: el }; el.classList.add('on'); sfx.pick(); return; }
     var path = findPath({ x: sel.x, y: sel.y }, { x: x, y: y });
-    if (!path) { dropSel(); sel = { x: x, y: y, el: el }; el.classList.add('on'); return; }
+    if (!path) { dropSel(); sel = { x: x, y: y, el: el }; el.classList.add('on'); sfx.pick(); return; }
     remove(sel, { x: x, y: y }, path);
   }
 
@@ -307,6 +425,7 @@
     lastMatch = now;
     var gain = 100 + (combo > 1 ? Math.min(200, 50 * (combo - 1)) : 0);
     score += gain;
+    sfx.clear(combo);
     floatText(a, '+' + gain + (combo > 1 ? '×' + combo : ''));
     paint();
 
@@ -351,9 +470,15 @@
   }
 
   function paintTime() {
-    timeEl.textContent = Math.ceil(timeLeft) + 's';
+    var s = Math.ceil(timeLeft);
+    timeEl.textContent = s + 's';
     timeBar.style.width = Math.max(0, timeLeft / TOTAL * 100) + '%';
-    bar.classList.toggle('warn', timeLeft <= 20);
+    var warn = running && timeLeft <= 20 && timeLeft > 0;   // 20 秒起：条与秒数开始跳
+    var hot = running && s <= 10 && timeLeft > 0;           // 10 秒起：再叠一圈红边
+    bar.classList.toggle('warn', warn);
+    bar.classList.toggle('press', warn);
+    timeEl.classList.toggle('press', warn);
+    document.body.classList.toggle('urgent', hot);
   }
 
   function tick() {
@@ -364,6 +489,14 @@
     timeLeft = Math.max(0, timeLeft - dt);
     paintTime();
     if (timeLeft <= 0) { lose(); return; }
+    // 秒数一变就响：20 秒起轻声滴答，10 秒起催得更急，跨过 20 / 10 各给两声提醒
+    var s = Math.ceil(timeLeft);
+    if (s !== lastSec) {
+      if (lastSec > 20 && s <= 20) sfx.warn();
+      if (lastSec > 10 && s <= 10) sfx.warn();
+      if (s <= 10) sfx.tick(true); else if (s <= 20) sfx.tick(false);
+      lastSec = s;
+    }
     // 连击只在连消期间挂 3 秒，过了就把标签退回「得分」，别让它一直杵着
     if (combo > 1 && now - lastMatch > 3000) {
       combo = 1;
@@ -374,6 +507,9 @@
   function stopClock() {
     running = false;
     if (timer) { clearInterval(timer); timer = null; }
+    document.body.classList.remove('urgent');
+    timeEl.classList.remove('press');
+    bar.classList.remove('press');
   }
 
   function win() {
@@ -382,6 +518,7 @@
     var bonus = left * 10;
     score += bonus;
     paint();
+    sfx.win();
     overTitle.textContent = '清空了';
     overText.textContent = '用了 ' + (TOTAL - left) + ' 秒，剩下的 ' + left + ' 秒折 ' + bonus + ' 分，本局 ' + score + ' 分。';
     over.classList.add('on');
@@ -390,6 +527,7 @@
   function lose() {
     stopClock();
     paint();
+    sfx.lose();
     overTitle.textContent = '时间到了';
     overText.textContent = '还剩 ' + tilesLeft + ' 对没连上，本局 ' + score + ' 分。';
     over.classList.add('on');
@@ -407,6 +545,7 @@
     score = 0; combo = 1; lastMatch = 0;
     tilesLeft = PAIRS;
     timeLeft = TOTAL;
+    lastSec = TOTAL;
     hints = HINTS; shuffles = SHUFFLES;
     running = true;
     over.classList.remove('on');
@@ -415,6 +554,7 @@
     paintTime();
     lastTick = Date.now();
     timer = setInterval(tick, 200);
+    if (actx) bgmStart();      // 首次交互已解锁音频，开局就把 BGM 续上
   }
 
   // ---- 按钮 ----
@@ -424,6 +564,7 @@
     if (!p) { shuffleBoard(); return; }
     hints--;
     dropSel();
+    sfx.hint();
     [p.a, p.b].forEach(function (q) {
       var el = els[q.x + ',' + q.y];
       if (!el) return;
@@ -437,6 +578,7 @@
     if (!running || shuffles <= 0) return;
     shuffles--;
     shuffleBoard();
+    sfx.shuffle();
     paint();
   });
 
