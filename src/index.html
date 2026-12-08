@@ -71,6 +71,13 @@
   .tile:active i{transform:scale(.94)}
   .tile.on i{background:linear-gradient(#ffe2ac,#f2a33c);
     box-shadow:0 0 0 2px var(--hot) inset, 0 0 16px rgba(242,163,60,.7), 0 2px 0 rgba(0,0,0,.25)}
+  /* 冰冻块：图案照旧看得见，只是要多敲一下才解封（❄ 压在右下角） */
+  .tile.frozen i{background:linear-gradient(#eaf5ff,#c3ddf2);
+    box-shadow:0 2px 0 rgba(0,0,0,.25), inset 0 1px 0 #fff, inset 0 0 0 2px #8cc3e8}
+  .tile.frozen i::after{content:"❄"; position:absolute; right:4%; bottom:2%;
+    font-size:calc(var(--bw) / 10 * 0.26); color:#5ea7d8; text-shadow:0 1px 2px rgba(255,255,255,.9)}
+  .tile.thaw i{animation:thaw .3s ease}
+  @keyframes thaw{0%{transform:scale(1.12); filter:brightness(1.7) saturate(.5)}100%{transform:scale(1)}}
   .tile.hint i{animation:hint .5s ease infinite alternate}
   @keyframes hint{from{background:linear-gradient(#fff6e6,#efe0c6); transform:scale(1)}
     to{background:linear-gradient(#ffe2ac,#f2a33c); transform:scale(1.06)}}
@@ -114,7 +121,7 @@
 
   <div class="status">
     <div class="bar" id="bar"><i id="timeBar"></i></div>
-    <div class="meta"><span id="left">24 对</span><span id="time">150s</span></div>
+    <div class="meta"><span id="left">第 1 关 · 24 对</span><span id="time">90s</span></div>
   </div>
 
   <div class="board" id="board">
@@ -145,8 +152,14 @@
   var COLS = 8, ROWS = 6;            // 可见格子：48 块，24 对
   var W = COLS + 2, H = ROWS + 2;    // 外圈一圈空道，连线允许从盘外绕
   var PAIRS = COLS * ROWS / 2;
-  var SYM = ['🍎', '🍊', '🍋', '🍇', '🍉', '🍓', '🥝', '🍑', '🥥', '🍍', '🥕', '🌽'];
-  var TOTAL = 150;                   // 一局 150 秒
+  var SYM = ['🍎', '🍊', '🍋', '🍇', '🍉', '🍓', '🥝', '🍑', '🥥', '🍍', '🥕', '🌽', '🍒', '🍐', '🥑', '🫐'];
+  // 一局三关：图案越多越难认、时间逐关收紧，第 2 关起落冰冻块
+  // 图案分配：48 块 = a 种各 4 块 + b 种各 2 块，解出来 a = 24 - T，b = 2T - 24
+  var LEVELS = [
+    { syms: 12, secs: 90, ice: 0 },
+    { syms: 14, secs: 80, ice: 4 },
+    { syms: 16, secs: 70, ice: 8 }
+  ];
   var HINTS = 3, SHUFFLES = 3;
   var BEST_KEY = 'qtgame-onet-best';
 
@@ -159,6 +172,7 @@
 
   var grid, els, tilesLeft, score, best, combo, lastMatch, timeLeft, timer, lastTick, lastSec;
   var sel, hints, shuffles, running;
+  var level = 0, ice = {}, pendingNext = false;
 
   // ---- 声音：全部 WebAudio 现合成，不引音频文件 ----
   // TapTap 包只搬 index.html（scripts/pack-taptap.mjs），放 mp3 进不了包，所以连 BGM 也靠合成。
@@ -209,6 +223,8 @@
     hint: function () { tone(880, 0.08, 'sine', 0.05); tone(1180, 0.12, 'sine', 0.04, 0.08); },
     shuffle: function () { tone(420, 0.10, 'triangle', 0.05); tone(320, 0.12, 'triangle', 0.05, 0.09); },
     win: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.26, 'triangle', 0.07, i * 0.11); }); },
+    stage: function () { [523, 659, 880].forEach(function (f, i) { tone(f, 0.18, 'triangle', 0.06, i * 0.09); }); },
+    ice: function () { tone(1500, 0.07, 'triangle', 0.05); tone(1000, 0.12, 'sine', 0.045, 0.06); },
     lose: function () { [392, 330, 262].forEach(function (f, i) { tone(f, 0.3, 'sawtooth', 0.045, i * 0.14); }); },
     warn: function () { tone(760, 0.10, 'square', 0.05); tone(760, 0.10, 'square', 0.05, 0.16); },
     tick: function (hot) { tone(hot ? 900 : 660, 0.05, 'square', hot ? 0.05 : 0.035); }
@@ -353,10 +369,44 @@
     return null;
   }
 
+  // ---- 冰冻：盖住的块图案照旧可见，第一下只敲冰，第二下才当普通块 ----
+  function iceCount() { var n = 0; for (var k in ice) n++; return n; }
+
+  function clearIce() {
+    for (var k in ice) { if (els[k]) els[k].classList.remove('frozen'); delete ice[k]; }
+  }
+
+  function applyIce(n) {
+    var cells = [], y, x, i;
+    for (y = 1; y <= ROWS; y++) for (x = 1; x <= COLS; x++) if (grid[y][x]) cells.push({ x: x, y: y });
+    shuffleArr(cells);
+    for (i = 0; i < n && i < cells.length; i++) {
+      var k = cells[i].x + ',' + cells[i].y;
+      ice[k] = 1;
+      if (els[k]) els[k].classList.add('frozen');
+    }
+  }
+
+  function thaw(x, y) {
+    var k = x + ',' + y;
+    delete ice[k];
+    var el = els[k];
+    if (el) {
+      el.classList.remove('frozen');
+      el.classList.add('thaw');
+      setTimeout(function () { el.classList.remove('thaw'); }, 340);
+    }
+    sfx.ice();
+    floatText({ x: x, y: y }, '化冻');
+    paint();
+  }
+
   // ---- 发牌 ----
   function deal() {
+    var lv = LEVELS[level];
     var pool = [], i;
-    for (i = 0; i < PAIRS; i++) { var s = SYM[i % SYM.length]; pool.push(s, s); }
+    var a = PAIRS - lv.syms;           // 前 a 种各给 4 块，其余各给 2 块，凑满 48 块
+    for (i = 0; i < lv.syms; i++) { pool.push(SYM[i], SYM[i]); if (i < a) pool.push(SYM[i], SYM[i]); }
     var spots = [], y, x;
     for (y = 1; y <= ROWS; y++) for (x = 1; x <= COLS; x++) spots.push({ x: x, y: y });
     var guard = 0;
@@ -366,9 +416,11 @@
       guard++;
     } while (!anyPair() && guard < 200);   // 发牌就得有解，不然一上来就要洗
     for (i = 0; i < spots.length; i++) makeTile(spots[i].x, spots[i].y, grid[spots[i].y][spots[i].x], false);
+    if (lv.ice) applyIce(lv.ice);
   }
 
   function shuffleBoard() {
+    var keepIce = iceCount();          // 洗牌不白送也不没收：冻着的块数不变，位置重抽
     var cells = [], syms = [], y, x, i;
     for (y = 1; y <= ROWS; y++) for (x = 1; x <= COLS; x++) {
       if (grid[y][x]) { cells.push({ x: x, y: y }); syms.push(grid[y][x]); }
@@ -382,11 +434,14 @@
     for (i = 0; i < cells.length; i++) {
       var el = els[cells[i].x + ',' + cells[i].y];
       if (!el) continue;
+      el.setAttribute('aria-label', grid[cells[i].y][cells[i].x]);   // 洗完牌读屏念的也得是新图案
       el.querySelector('i').textContent = grid[cells[i].y][cells[i].x];
       el.classList.remove('pop');
       void el.offsetWidth;
       el.classList.add('pop');
     }
+    clearIce();
+    if (keepIce) applyIce(keepIce);
     dropSel();
   }
 
@@ -399,6 +454,7 @@
   function tap(x, y) {
     if (!running || !grid[y][x]) return;
     var el = els[x + ',' + y];
+    if (ice[x + ',' + y]) { thaw(x, y); return; }   // 冰封着：先敲开，这下不选中
     if (sel && sel.x === x && sel.y === y) { dropSel(); return; }
     if (!sel || grid[sel.y][sel.x] !== grid[y][x]) { dropSel(); sel = { x: x, y: y, el: el }; el.classList.add('on'); sfx.pick(); return; }
     var path = findPath({ x: sel.x, y: sel.y }, { x: x, y: y });
@@ -411,6 +467,8 @@
     drawPath(path);
     grid[a.y][a.x] = 0;
     grid[b.y][b.x] = 0;
+    delete ice[a.x + ',' + a.y];
+    delete ice[b.x + ',' + b.y];
     [a, b].forEach(function (p) {
       var el = els[p.x + ',' + p.y];
       if (!el) return;
@@ -429,7 +487,7 @@
     floatText(a, '+' + gain + (combo > 1 ? '×' + combo : ''));
     paint();
 
-    if (!tilesLeft) { win(); return; }
+    if (!tilesLeft) { nextStage(); return; }
     if (!anyPair()) shuffleBoard();     // 连着连着没得连了，自动洗，不收费
   }
 
@@ -458,7 +516,7 @@
     scoreEl.textContent = score;
     if (score > best) { best = score; try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {} }
     bestEl.textContent = best;
-    leftEl.textContent = tilesLeft + ' 对';
+    leftEl.textContent = '第 ' + (level + 1) + ' 关 · ' + tilesLeft + ' 对' + (iceCount() ? ' · ' + iceCount() + ' 冰' : '');
     scoreLabel.textContent = combo > 1 && running ? '连击 ×' + combo : '得分';
     hintLeftEl.textContent = hints;
     shuffleLeftEl.textContent = shuffles;
@@ -472,7 +530,7 @@
   function paintTime() {
     var s = Math.ceil(timeLeft);
     timeEl.textContent = s + 's';
-    timeBar.style.width = Math.max(0, timeLeft / TOTAL * 100) + '%';
+    timeBar.style.width = Math.max(0, timeLeft / LEVELS[level].secs * 100) + '%';
     var warn = running && timeLeft <= 20 && timeLeft > 0;   // 20 秒起：条与秒数开始跳
     var hot = running && s <= 10 && timeLeft > 0;           // 10 秒起：再叠一圈红边
     bar.classList.toggle('warn', warn);
@@ -519,8 +577,22 @@
     score += bonus;
     paint();
     sfx.win();
-    overTitle.textContent = '清空了';
-    overText.textContent = '用了 ' + (TOTAL - left) + ' 秒，剩下的 ' + left + ' 秒折 ' + bonus + ' 分，本局 ' + score + ' 分。';
+    $('again').textContent = '再来一局';
+    overTitle.textContent = '三关清空';
+    overText.textContent = '最后一关用了 ' + (LEVELS[level].secs - left) + ' 秒，剩下的 ' + left + ' 秒折 ' + bonus + ' 分，本局 ' + score + ' 分。';
+    over.classList.add('on');
+  }
+
+  // 清空一关不结账：分数与剩余资源带过去，弹一下过关页等玩家点「继续」
+  function nextStage() {
+    stopClock();
+    if (level >= LEVELS.length - 1) { win(); return; }
+    sfx.stage();
+    pendingNext = true;
+    var nx = LEVELS[level + 1];
+    $('again').textContent = '继续';
+    overTitle.textContent = '第 ' + (level + 1) + ' 关清空';
+    overText.textContent = '下一关 ' + nx.syms + ' 种图案、' + nx.secs + ' 秒、' + nx.ice + ' 块冰冻，分数照旧带过去。';
     over.classList.add('on');
   }
 
@@ -528,33 +600,55 @@
     stopClock();
     paint();
     sfx.lose();
+    $('again').textContent = '再来一局';
     overTitle.textContent = '时间到了';
-    overText.textContent = '还剩 ' + tilesLeft + ' 对没连上，本局 ' + score + ' 分。';
+    overText.textContent = '卡在第 ' + (level + 1) + ' 关，还剩 ' + tilesLeft + ' 对没连上，本局 ' + score + ' 分。';
     over.classList.add('on');
   }
 
-  // ---- 开一局 ----
-  function start() {
-    stopClock();
+  // ---- 开一局 / 进下一关 ----
+  function resetBoard() {
     grid = [];
     for (var y = 0; y < H; y++) grid.push(new Array(W).fill(0));
     tilesLayer.innerHTML = '';
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     els = {};
     sel = null;
-    score = 0; combo = 1; lastMatch = 0;
+    clearIce();
     tilesLeft = PAIRS;
-    timeLeft = TOTAL;
-    lastSec = TOTAL;
-    hints = HINTS; shuffles = SHUFFLES;
-    running = true;
-    over.classList.remove('on');
     deal();
+  }
+
+  function beginRun(sec) {
+    timeLeft = sec;
+    lastSec = sec;
+    running = true;
     paint();
     paintTime();
     lastTick = Date.now();
+    if (timer) { clearInterval(timer); timer = null; }
     timer = setInterval(tick, 200);
+  }
+
+  function start() {
+    stopClock();
+    level = 0; pendingNext = false;
+    score = 0; combo = 1; lastMatch = 0;
+    hints = HINTS; shuffles = SHUFFLES;
+    resetBoard();
+    over.classList.remove('on');
+    $('again').textContent = '再来一局';
+    beginRun(LEVELS[0].secs);
     if (actx) bgmStart();      // 首次交互已解锁音频，开局就把 BGM 续上
+  }
+
+  function continueLevel() {
+    stopClock();
+    level++; pendingNext = false;
+    resetBoard();
+    over.classList.remove('on');
+    $('again').textContent = '再来一局';
+    beginRun(LEVELS[level].secs);
   }
 
   // ---- 按钮 ----
@@ -583,7 +677,9 @@
   });
 
   $('restart').addEventListener('click', start);
-  $('again').addEventListener('click', start);
+  $('again').addEventListener('click', function () {
+    if (pendingNext) continueLevel(); else start();
+  });
 
   best = 0;
   try { best = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) {}
