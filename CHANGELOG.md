@@ -1,6 +1,8 @@
 # 变更记录
 
-## v0.3.0（未发布）
+## v0.2.1
+
+> 本次只发官网（onet.game.quanttide.com）。广告位服务已提交审核、id 尚未下来，TapTap 包按 CI 硬闸暂不出；审核通过并配好 `TAPTAP_REWARDED_AD_UNIT_ID` 后再补发带真实广告位的 TapTap 包。
 
 ### Added
 
