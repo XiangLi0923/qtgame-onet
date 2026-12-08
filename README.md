@@ -8,7 +8,7 @@
 |------|------|
 | 对局（`src/index.html`） | 可玩：一局三关（12/14/16 种图案、75/60/45 秒，第 2 关起 4/8 块冰冻），两折以内连线、提示 3 次、洗牌 3 次、死锁自动洗牌、3 秒连击加分、末段倒计时提醒（阈值随关卡时长收窄）、合成音效与 BGM（各有开关）、最高分本地保存 |
 | 站点发布 | 已上线 onet.game.quanttide.com：打 tag（`v*`）→ OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
-| TapTap 上架 | App 1140579：`V-20261208` 已上线；v0.1.1 提审为 `V-20261208-1`，审核中。`node scripts/pack-taptap.mjs v0.1.1` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
+| TapTap 上架 | App 1140579：`V-20261208`、`V-20261208-1`（v0.1.1）已上线；v0.2.0 提审为 `V-20261208-2`，审核中。`node scripts/pack-taptap.mjs v0.2.0` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
 
 ## 目录结构
 
@@ -38,7 +38,7 @@ npm run playtest        # 玩法试玩器：三个水平的机器人打真游戏
 打 tag 即可：
 
 ```bash
-git tag v0.1.0 && git push origin v0.1.0
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 CI 把 `src/index.html` 上传为桶根的 `index.html`、刷新 CDN，同时打出 TapTap 包与素材 artifact。
@@ -49,7 +49,7 @@ CI 把 `src/index.html` 上传为桶根的 `index.html`、刷新 CDN，同时打
 npm ci
 node scripts/intro.mjs                  # 出图标、宣传图、实机截图与录屏到 docs/intro/
 node scripts/intro.mjs check            # 只核对规格
-node scripts/pack-taptap.mjs v0.1.0     # 出 qtgame-onet-taptap-v0.1.0.zip
+node scripts/pack-taptap.mjs v0.2.0     # 出 qtgame-onet-taptap-v0.2.0.zip
 ```
 
 包体 zip 根下只有一个 `qtgame-onet/` 文件夹、`index.html` 在第一层——这是平台硬要求，不是随手平铺。
