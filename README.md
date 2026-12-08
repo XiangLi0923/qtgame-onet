@@ -8,7 +8,7 @@
 |------|------|
 | 对局（`src/index.html`） | 可玩：两折以内连线、提示 3 次、洗牌 3 次、死锁自动洗牌、3 秒连击加分、150 秒倒计时（末 20 秒秒数转红加滴答、末 10 秒四边泛红）、合成音效与 BGM（各有开关）、最高分本地保存 |
 | 站点发布 | 已上线 onet.game.quanttide.com：打 tag（`v*`）→ OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
-| TapTap 上架 | App 1140579，`V-20261208` 审核中；`node scripts/pack-taptap.mjs` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
+| TapTap 上架 | App 1140579：`V-20261208` 已上线；v0.1.1 提审为 `V-20261208-1`，审核中。`node scripts/pack-taptap.mjs v0.1.1` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
 
 ## 目录结构
 
