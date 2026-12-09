@@ -17,6 +17,7 @@ import { chromium } from 'playwright-core'
 const GAME = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'index.html')
 const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome'
 const W = 10, H = 8                      // 盘面含外圈一圈空道
+const LEVEL_COUNT = 5                    // 关卡数，与 src/index.html 的 LEVELS 一致
 
 // 三个水平：反应时间（毫秒）与点错概率，覆盖「高手 / 一般 / 慢手」
 const PERSONAS = [
@@ -128,6 +129,11 @@ async function playRun(browser, url, persona) {
   try {
     await page.goto(url)
     await page.mouse.click(2, 2)                 // 首次交互才允许出声
+    // 有存档时开局停在「接着玩？」卡：点次按钮新开一局，保证每局从第一关干净开始
+    if (await page.locator('#over').evaluate((e) => e.classList.contains('on'))) {
+      await page.click('#retry')
+      await sleep(120)
+    }
     const started = Date.now()
     let levelStart = started
     let guard = 0
@@ -136,7 +142,7 @@ async function playRun(browser, url, persona) {
       const st = await state(page)
       if (!m.levelTotal && !st.over) { m.levelTotal = st.timeSec; m.levelTotals.push(st.timeSec) }   // 进关时先记下这关给多少秒
       if (st.over) {
-        if (st.title === '三关清空') { m.won = true; m.score = st.score; m.levelTimes.push(sec(Date.now() - levelStart)); m.levelSlack.push(st.timeSec); break }
+        if (/关全清/.test(st.title)) { m.won = true; m.score = st.score; m.levelTimes.push(sec(Date.now() - levelStart)); m.levelSlack.push(st.timeSec); break }
         if (st.title === '时间到了') { m.score = st.score; break }
         m.levelsCleared++                        // 「第 N 关清空」
         m.levelTimes.push(sec(Date.now() - levelStart))
@@ -240,15 +246,17 @@ function verdict(rows) {
   if (mid) {
     line(mid.winRate >= 60,
       `普通玩家通关率 ${mid.winRate}%（红线 ≥60%，一般人得赢得下）${mid.winRate < 60 ? '：劝退' : ''}`)
-    const dur = avg(mid.levelTimes) * 3
-    line(dur >= 45 && dur <= 180, `普通玩家一局约 ${Math.round(dur)} 秒（红线 45–180 秒）`)
-    const drop = mid.levelRate[2] < mid.levelRate[0] * 0.85
-    line(drop, `普通玩家分关通过率 L1 ${mid.levelRate[0]}% → L2 ${mid.levelRate[1]}% → L3 ${mid.levelRate[2]}%${drop ? '' : '：三关几乎一样，难度递进没起作用'}`)
+    const dur = avg(mid.levelTimes) * LEVEL_COUNT
+    line(dur >= 60 && dur <= 300, `普通玩家一局约 ${Math.round(dur)} 秒（红线 60–300 秒）`)
+    const last = LEVEL_COUNT - 1
+    const drop = mid.levelRate[last] < mid.levelRate[0] * 0.85
+    line(drop, `普通玩家分关通过率 L1 ${mid.levelRate[0]}% → L${LEVEL_COUNT} ${mid.levelRate[last]}%${drop ? '' : '：各关几乎一样，难度递进没起作用'}`)
     // 余量线：机器人是快玩家的下限，压到 50% 以下真人就没活路了——只看逐关收紧、末关够紧
-    const [s1, s2, s3] = mid.slackPct
-    const ramp = s1 > s2 && s2 > s3
-    line(ramp && s3 <= 50,
-      `普通玩家过关余量 L1 剩 ${s1}% → L2 剩 ${s2}% → L3 剩 ${s3}%（红线：逐关递减且末关 ≤50%）${ramp ? '' : '：没有递减，难度递进没起作用'}`)
+    const slack = mid.slackPct
+    let ramp = true
+    for (let i = 1; i < slack.length; i++) if (!(slack[i - 1] > slack[i])) ramp = false
+    line(ramp && slack[last] <= 50,
+      `普通玩家过关余量 ${slack.map((s, i) => 'L' + (i + 1) + ' 剩 ' + s + '%').join(' → ')}（红线：逐关递减且末关 ≤50%）${ramp ? '' : '：没有递减，难度递进没起作用'}`)
     line(mid.autoShuffles < 2, `普通玩家每局死锁自动洗牌 ${mid.autoShuffles.toFixed(1)} 次（红线 <2，多了就是老在卡盘）`)
     line(mid.hintsUsed + mid.shufflesUsed <= 2,
       `普通玩家每局用掉提示 ${mid.hintsUsed.toFixed(1)} + 洗牌 ${mid.shufflesUsed.toFixed(1)} 次（红线合计 ≤2，次次见底说明太难）`)
@@ -271,15 +279,15 @@ try {
     for (let i = 0; i < RUNS; i++) {
       const m = await playRun(browser, url, persona)
       runs.push(m)
-      process.stderr.write(`  第 ${i + 1} 局：${m.won ? '三关全清' : `停在 ${m.levelsCleared + 1} 关`}，${m.wallSec}s，分数 ${m.score}${m.errors.length ? `，报错 ${m.errors.length}` : ''}\n`)
+      process.stderr.write(`  第 ${i + 1} 局：${m.won ? '全关清空' : `停在 ${m.levelsCleared + 1} 关`}，${m.wallSec}s，分数 ${m.score}${m.errors.length ? `，报错 ${m.errors.length}` : ''}\n`)
     }
     // 分关通过率：第 N 关被尝试了多少次、过了多少次
-    const attempted = [0, 0, 0], cleared = [0, 0, 0]
+    const attempted = Array(LEVEL_COUNT).fill(0), cleared = Array(LEVEL_COUNT).fill(0)
     runs.forEach((m) => {
-      attempted[0]++
-      if (m.levelsCleared >= 1) attempted[1]++
-      if (m.levelsCleared >= 2) attempted[2]++
-      for (let l = 0; l < 3; l++) if (m.levelsCleared > l || m.won) cleared[l]++
+      for (let l = 0; l < LEVEL_COUNT; l++) {
+        if (m.levelsCleared >= l || m.won) attempted[l]++
+        if (m.levelsCleared > l || m.won) cleared[l]++
+      }
     })
     rows.push({
       name: persona.name, note: persona.note, runs: runs.length,
@@ -287,7 +295,7 @@ try {
       winRate: pct(runs.filter((m) => m.won).length, runs.length),
       levelRate: cleared.map((c, i) => pct(c, attempted[i])),
       levelTimes: runs.flatMap((m) => m.levelTimes),
-      slackPct: [0, 1, 2].map((i) => {
+      slackPct: Array.from({ length: LEVEL_COUNT }, (_, i) => {
         const got = runs.filter((m) => m.levelSlack[i] !== undefined)
         const total = avg(got.map((m) => m.levelTotals[i])) || 1
         return Math.round((avg(got.map((m) => m.levelSlack[i])) / total) * 100)
@@ -313,8 +321,8 @@ if (AS_JSON) {
 } else {
   for (const r of rows) {
     console.log(`\n══ ${r.name}（${r.note}） ══`)
-    console.log(`  通关 ${r.wins}/${r.runs} 局（${r.winRate}%）    分关通过率 L1 ${r.levelRate[0]}% → L2 ${r.levelRate[1]}% → L3 ${r.levelRate[2]}%`)
-    console.log(`  过关余量 L1 剩 ${r.slackPct[0]}% / L2 剩 ${r.slackPct[1]}% / L3 剩 ${r.slackPct[2]}%    每找一对看 ${r.looksPerPair.toFixed(1)} 眼`)
+    console.log(`  通关 ${r.wins}/${r.runs} 局（${r.winRate}%）    分关通过率 ${r.levelRate.map((v, i) => 'L' + (i + 1) + ' ' + v + '%').join(' → ')}`)
+    console.log(`  过关余量 ${r.slackPct.map((v, i) => 'L' + (i + 1) + ' 剩 ' + v + '%').join(' / ')}    每找一对看 ${r.looksPerPair.toFixed(1)} 眼`)
     console.log(`  平均每关用时 ${avg(r.levelTimes).toFixed(1)} 秒    最高连击 ×${r.maxCombo}    平均分数 ${Math.round(r.score)}`)
     console.log(`  阻力：冰冻额外点击 ${r.iceTaps.toFixed(1)}/局、手误点击 ${r.mistakeTaps.toFixed(1)}/局、死锁自动洗牌 ${r.autoShuffles.toFixed(1)}/局`)
     console.log(`  消耗：提示 ${r.hintsUsed.toFixed(1)}/局、洗牌 ${r.shufflesUsed.toFixed(1)}/局    控制台报错 ${r.errors}`)
