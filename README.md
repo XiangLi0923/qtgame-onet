@@ -9,7 +9,7 @@
 | 对局（`src/index.html`） | 可玩：一局五关（12/14/16/18/20 种图案、75/66/58/60/65 秒，第 2 关起 3/4/5/6 块冰冻），两折以内连线、提示 3 次、洗牌 3 次、死锁自动洗牌、3 秒连击加分、末段倒计时提醒（阈值随关卡时长收窄）、合成音效与 BGM（各有开关）、最高分本地保存；失败可「重试本关」（回退进关分数/资源）或「再来一局」；整局存档续玩（盘面/冰冻/时间/分数/资源全存，下次打开选继续或新开） |
 | 广告 | 提示/洗牌耗尽后可看广告各 +1（每局每种最多 2 次）；时间不足 15 秒时可看广告 +15 秒续时（每局最多 2 次）——按群里「第三关过不去」的反馈加的，改了原来「广告不动时长」的原则，零广告仍可通关。TapTap 包走平台激励视频，官网与本地走 3 秒演示位（照 `qtgame-tycoon` 那套）。广告位已审核通过（`selected_space_id=1065042`），TapTap 包注入真实广告位 id |
 | 站点发布 | 已上线 onet.game.quanttide.com：打 tag（`v*`）→ OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
-| TapTap 上架 | App 1140579：`V-20261208`、`V-20261208-1`、`V-20261208-2` 已上线；v0.3.0 五关版待提审。广告位已开通（`1065042`），CI 需 `TAPTAP_REWARDED_AD_UNIT_ID` secret 才能自动出带广告的包；做 CI 发布前先配。`node scripts/pack-taptap.mjs <tag>` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
+| TapTap 上架 | App 1140579：`V-20261208`、`V-20261208-1`、`V-20261208-2`、`V-20261209` 已上线；v0.3.1 五关版已提审，过审后立即上线。广告位已开通（`1065042`），CI 需 `TAPTAP_REWARDED_AD_UNIT_ID` secret 才能自动出带广告的包；做 CI 发布前先配。`node scripts/pack-taptap.mjs <tag>` 出 H5 包，素材在 `docs/intro/`，打 tag 时 CI 跑规格核对并留存产物 |
 
 ## 目录结构
 
@@ -41,7 +41,7 @@ npm run playtest        # 玩法试玩器：三个水平的机器人打真游戏
 打 tag 即可：
 
 ```bash
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.3.1 && git push origin v0.3.1
 ```
 
 CI 把 `src/index.html` 上传为桶根的 `index.html`、刷新 CDN，同时打出 TapTap 包与素材 artifact。
