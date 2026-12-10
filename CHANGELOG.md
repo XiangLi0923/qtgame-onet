@@ -1,5 +1,14 @@
 # 变更记录
 
+## v0.3.4
+
+> 修 TapTap 发版流水线：v0.3.3 的 tag 打出去后官网正常上线，TapTap job 在「读取广告位」一步报 `unknown subcommand "mini-app-ad"` 中止。玩法代码未动。
+
+### Fixed
+
+- `.github/workflows/deploy-site.yml` 在恢复登录态后先跑一把 `taptap-cli --help` 热身：命令树来自远端能力目录，缓存为空时首次调用只落缓存、不认 `mini-app-ad` 这类扩展子命令，空跑一次后同 job 后续调用正常
+- 仓库补上 `TAPTAP_CLI_CONFIG_B64` secret（登录态 tar.gz 的 base64）
+
 ## v0.3.3
 
 > 失败不再抹掉整局进度：死在哪一关，下次打开就从那一关重来，而不是回到第 1 关。关卡数、时间、图案数、冰冻数量一个没改。

@@ -122,6 +122,9 @@ jobs:
           printf '%s' "$TAPTAP_CLI_CONFIG_B64" | base64 -d | tar -xz -C "$config_dir"
           echo "TAPTAP_CLI_CONFIG_DIR=$config_dir" >> "$GITHUB_ENV"
           echo "TAPTAP_CLI_NO_UPDATE_NOTIFIER=1" >> "$GITHUB_ENV"
+          # 命令树来自远端能力目录，冷缓存下首次调用只落缓存、不认扩展子命令
+          # （mini-app-ad 会报 unknown subcommand）。先空跑一把把缓存热起来。
+          taptap-cli --help > /dev/null
           taptap-cli auth status --json
 
       # 广告位 id 属账号数据，不进仓库：登录后从后台读当次 selected_space_id
