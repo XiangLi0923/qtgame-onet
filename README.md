@@ -7,7 +7,7 @@
 | 模块 | 状态 |
 |------|------|
 | 对局（`src/index.html`） | 可玩：一局五关（12/14/16/18/20 种图案、75/66/58/60/65 秒，第 2 关起 3/4/5/6 块冰冻），两折以内连线、提示 3 次、洗牌 3 次、死锁自动洗牌、3 秒连击加分、末段倒计时提醒（阈值随关卡时长收窄）、合成音效与 BGM（各有开关）、最高分本地保存；失败可「重试本关」（回退进关分数/资源）或「再来一局」；整局存档续玩（盘面/冰冻/时间/分数/资源全存，下次打开选继续或新开） |
-| 广告 | 提示/洗牌耗尽后可看广告各 +1（每局每种最多 2 次）；时间不足 15 秒时可看广告 +15 秒续时（每局最多 2 次）——按群里「第三关过不去」的反馈加的，改了原来「广告不动时长」的原则，零广告仍可通关。TapTap 包走平台激励视频，官网与本地走 3 秒演示位（照 `qtgame-tycoon` 那套）。广告位已审核通过（`selected_space_id=1065042`），TapTap 包注入真实广告位 id |
+| 广告 | 提示/洗牌耗尽后可看广告各 +1（每局每种最多 2 次）；时间不足 15 秒时可看广告 +15 秒续时（每局最多 2 次）——按群里「第三关过不去」的反馈加的，改了原来「广告不动时长」的原则，零广告仍可通关。TapTap 包走平台激励视频，官网与本地走 3 秒演示位（照 `qtgame-tycoon` 那套）。广告位已审核通过；`selected_space_id` 属账号数据，由 CI 登录后从后台读取并注入包体，不入库 |
 | 站点发布 | 已上线 onet.game.quanttide.com：打 tag（`v*`）→ OSS 桶 `qtgame-onet-site` → CDN（见 `.github/workflows/deploy-site.yml`） |
 | TapTap 上架 | App 1140579：`V-20261208`、`V-20261208-1`、`V-20261208-2`、`V-20261209` 已上线；v0.3.1 五关版已提审。打 `v*` tag 后 CI 完整走云端：恢复 CLI 登录态 → 上传 H5 包 → 建/复用草稿 → 绑主包 → 预检 → 立即提审，过审后平台自动发布；当前有版本审核中/待上线时跳过。广告位 id 由 CI 登录后从后台读取并注入包体。本机只留 `docs/intro/` 素材生成与一次性登录态配置 |
 
@@ -31,6 +31,7 @@ qtgame-onet/
 
 ```bash
 python3 -m http.server 8080 --directory src
+# Windows 上没有 python3 时用：python -m http.server 8080 --directory src
 # 打开 http://127.0.0.1:8080/
 
 npm run playtest        # 玩法试玩器：三个水平的机器人打真游戏，详见 tests/README.md
@@ -60,8 +61,8 @@ TapTap job 需要仓库 secret `TAPTAP_CLI_CONFIG_B64`：本机登录 `taptap-cl
 npm ci
 node scripts/intro.mjs                  # 出图标、宣传图、实机截图与录屏到 docs/intro/
 node scripts/intro.mjs check            # 只核对规格
-TAPTAP_REWARDED_AD_UNIT_ID=1065042 node scripts/pack-taptap.mjs v0.2.0
+TAPTAP_REWARDED_AD_UNIT_ID=<广告位id> node scripts/pack-taptap.mjs v0.3.1
 ```
 
 包体 zip 根下只有一个 `qtgame-onet/` 文件夹、`index.html` 在第一层——这是平台硬要求，不是随手平铺。
-上传与提审已由 tag 流水线接管；本机命令只用于自检。完整资料取值见 `data/profile/qtgame-onet/taptap.md`。
+上传与提审已由 tag 流水线接管；本机命令只用于自检。上架文案（简介、分类、版本说明）与 `selected_space_id` 同属账号数据，随本地资料走，不入库。
