@@ -223,24 +223,32 @@
   var overMode = '';          // 结算卡模式：win / next / lose / resume
 
   // ---- 存档：整局状态写 localStorage，关掉页面时间暂停，下次打开接着玩 ----
-  function saveGame() {
-    // 对局中、或过关页（等进下一关）才存；win/lose 已清档，存档选择页不写
-    if (!running && overMode !== 'next') return;
+  function saveGame(failed) {
+    // 对局中、过关页（等进下一关）、或失败留档时才写；win 与「新开一局」已清档，存档选择页不写
+    if (!failed && !running && overMode !== 'next') return;
+    // 失败档只留关卡与进关快照：盘面已经废了，下次打开重发这一关的牌
+    var src = failed ? levelSnapshot : null;
     try {
       var snap = [];
       for (var y = 0; y < H; y++) snap.push(grid[y].slice());
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        v: 1, level: level, grid: snap, ice: ice, tilesLeft: tilesLeft,
-        timeLeft: timeLeft, score: score, combo: combo, lastMatch: lastMatch,
-        hints: hints, shuffles: shuffles, adUsed: adUsed, snapshot: levelSnapshot
+        v: 1, failed: !!failed, level: level,
+        grid: failed ? [] : snap, ice: failed ? {} : ice,
+        tilesLeft: failed ? 0 : tilesLeft, timeLeft: failed ? 0 : timeLeft,
+        score: src ? src.score : score, combo: src ? src.combo : combo,
+        lastMatch: src ? src.lastMatch : lastMatch,
+        hints: src ? src.hints : hints, shuffles: src ? src.shuffles : shuffles,
+        adUsed: src ? src.adUsed : adUsed, snapshot: levelSnapshot
       }));
     } catch (e) {}
   }
   function loadGame() {
     try {
       var s = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-      if (!s || s.v !== 1 || !Array.isArray(s.grid) || s.grid.length !== H) return null;
+      if (!s || s.v !== 1) return null;
       if (typeof s.level !== 'number' || s.level < 0 || s.level >= LEVELS.length) return null;
+      if (s.failed) return s;     // 失败档不带盘面，只记卡在哪一关
+      if (!Array.isArray(s.grid) || s.grid.length !== H) return null;
       return s;
     } catch (e) { return null; }
   }
@@ -741,7 +749,7 @@
 
   function lose() {
     stopClock();
-    clearSave();          // 本局已结束，存档作废；玩家可选重试本关或重开
+    saveGame(true);       // 失败也留档：下次打开从这一关重来，不再回到第 1 关
     paint();
     sfx.lose();
     overMode = 'lose';
@@ -986,12 +994,13 @@
 
   $('restart').addEventListener('click', function () { start(); });
   againBtn.addEventListener('click', function () {
-    if (overMode === 'resume') { var s = loadGame(); if (s) resumeGame(s); else start(); return; }
+    if (overMode === 'failed') { retryLevel(); return; }        // 失败档主按钮=从卡住的那关重来
+    if (overMode === 'resume') { var s = loadGame(); if (s && !s.failed) resumeGame(s); else start(); return; }
     if (overMode === 'lose') { start(); return; }   // 结算卡主按钮=再来一局
     if (pendingNext) continueLevel(); else start();
   });
   retryBtn.addEventListener('click', function () {
-    if (overMode === 'resume') { start(); return; }   // 存档卡次按钮=新开一局
+    if (overMode === 'failed' || overMode === 'resume') { start(); return; }   // 存档卡次按钮=新开一局
     if (overMode === 'lose') retryLevel();
   });
 
@@ -1004,21 +1013,35 @@
 
   var saved = loadGame();
   if (saved) {
-    // 弹存档选择：主按钮「继续上次对局」，次按钮「新开一局」
+    // 弹存档选择：主按钮继续，次按钮「新开一局」
     level = saved.level;
     score = saved.score;
     combo = saved.combo; lastMatch = saved.lastMatch;
     hints = saved.hints; shuffles = saved.shuffles;
     adUsed = { hint: saved.adUsed.hint, shuffle: saved.adUsed.shuffle, time: saved.adUsed.time };
-    tilesLeft = saved.tilesLeft;
     running = false; pendingNext = false;
-    paint();
-    timeEl.textContent = Math.ceil(saved.timeLeft) + 's';
-    timeBar.style.width = Math.min(100, Math.max(0, saved.timeLeft / LEVELS[saved.level].secs * 100)) + '%';
-    overMode = 'resume';
-    againBtn.textContent = '继续上次对局'; retryBtn.hidden = false; retryBtn.textContent = '新开一局';
-    overTitle.textContent = '接着玩？';
-    overText.textContent = '上次停在第 ' + (saved.level + 1) + ' 关 · ' + Math.ceil(saved.timeLeft) + ' 秒 · ' + saved.score + ' 分。';
+    if (saved.failed) {
+      // 上次死在这一关：把这一关的牌摆出来，等玩家决定从这关重来还是新开
+      levelSnapshot = saved.snapshot || null;
+      resetBoard();
+      if (!levelSnapshot) takeSnapshot();
+      timeLeft = 0;
+      paint(); paintTime();
+      overMode = 'failed';
+      againBtn.textContent = '从第 ' + (level + 1) + ' 关重来';
+      retryBtn.hidden = false; retryBtn.textContent = '新开一局';
+      overTitle.textContent = '上次卡在第 ' + (level + 1) + ' 关';
+      overText.textContent = '本局 ' + score + ' 分。从这关重来，分数回到进关时的 ' + score + ' 分。';
+    } else {
+      tilesLeft = saved.tilesLeft;
+      paint();
+      timeEl.textContent = Math.ceil(saved.timeLeft) + 's';
+      timeBar.style.width = Math.min(100, Math.max(0, saved.timeLeft / LEVELS[saved.level].secs * 100)) + '%';
+      overMode = 'resume';
+      againBtn.textContent = '继续上次对局'; retryBtn.hidden = false; retryBtn.textContent = '新开一局';
+      overTitle.textContent = '接着玩？';
+      overText.textContent = '上次停在第 ' + (saved.level + 1) + ' 关 · ' + Math.ceil(saved.timeLeft) + ' 秒 · ' + saved.score + ' 分。';
+    }
     over.classList.add('on');
   } else {
     start();
