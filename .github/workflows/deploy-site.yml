@@ -117,15 +117,17 @@ jobs:
             echo "缺 secrets.TAPTAP_CLI_CONFIG_B64，TapTap 发布中止" >&2
             exit 1
           fi
-          config_dir="$RUNNER_TEMP/taptap-cli"
-          mkdir -p "$config_dir"
-          printf '%s' "$TAPTAP_CLI_CONFIG_B64" | base64 -d | tar -xz -C "$config_dir"
-          echo "TAPTAP_CLI_CONFIG_DIR=$config_dir" >> "$GITHUB_ENV"
+          # 登录态包里是两个固定位置：$HOME/.local/share/taptap-cli 的 master.key 与
+          # taptap-auth_*.enc、$HOME/.taptap-cli/taptap.json。CLI 只认默认路径，
+          # 解到别的目录（再用 TAPTAP_CLI_CONFIG_DIR 指过去）读不到 token。
+          printf '%s' "$TAPTAP_CLI_CONFIG_B64" | base64 -d | tar -xz -C "$HOME"
           echo "TAPTAP_CLI_NO_UPDATE_NOTIFIER=1" >> "$GITHUB_ENV"
-          # 命令树来自远端能力目录，冷缓存下首次调用只落缓存、不认扩展子命令
-          # （mini-app-ad 会报 unknown subcommand）。先空跑一把把缓存热起来。
-          taptap-cli --help > /dev/null
-          taptap-cli auth status --json
+          # auth status 缺 token 也退出 0，必须自己判：没 token 就没法读广告位
+          taptap-cli auth status --json | tee auth-status.json
+          if ! jq -e '.data.hasAccessToken == true' auth-status.json > /dev/null; then
+            echo "登录态里没有可用 token（位置不对或已过期），TapTap 发布中止" >&2
+            exit 1
+          fi
 
       # 广告位 id 属账号数据，不进仓库：登录后从后台读当次 selected_space_id
       - name: 读取广告位并注入构建环境

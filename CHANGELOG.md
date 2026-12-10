@@ -1,12 +1,22 @@
 # 变更记录
 
-## v0.3.4
+## v0.3.5
 
-> 修 TapTap 发版流水线：v0.3.3 的 tag 打出去后官网正常上线，TapTap job 在「读取广告位」一步报 `unknown subcommand "mini-app-ad"` 中止。玩法代码未动。
+> 真正的病根找到了：登录态包解错了位置，CI 里根本没有 token。v0.3.4 的热身猜测无效，本版改回真实修法。玩法代码未动。
 
 ### Fixed
 
-- `.github/workflows/deploy-site.yml` 在恢复登录态后先跑一把 `taptap-cli --help` 热身：命令树来自远端能力目录，缓存为空时首次调用只落缓存、不认 `mini-app-ad` 这类扩展子命令，空跑一次后同 job 后续调用正常
+- 登录态包的三个文件解到 `$RUNNER_TEMP` 再用 `TAPTAP_CLI_CONFIG_DIR` 指过去，TapTap CLI 只认默认路径（`$HOME/.local/share/taptap-cli/master.key` 与 `taptap-auth_*.enc`、`$HOME/.taptap-cli/taptap.json`），读不到 token。改为解到 `$HOME`，删掉 `TAPTAP_CLI_CONFIG_DIR`
+- 登录态步骤加真门禁：`auth status` 缺 token 也退出 0，原来只看 secret 非空就当成登录成功；现在断言 `hasAccessToken == true`，并去掉 v0.3.4 那个无效的 `taptap-cli --help` 热身
+- `TAPTAP_CLI_CONFIG_B64` secret 换成按默认路径打包的登录态包
+
+## v0.3.4
+
+> 修 TapTap 发版流水线：v0.3.3 的 tag 打出去后官网正常上线，TapTap job 在「读取广告位」一步报 `unknown subcommand "mini-app-ad"` 中止。玩法代码未动。本版的热身猜测未解决问题，真正原因见 v0.3.5。
+
+### Fixed
+
+- `.github/workflows/deploy-site.yml` 在恢复登录态后先跑一把 `taptap-cli --help` 热身：命令树来自远端能力目录，缓存为空时首次调用只落缓存、不认 `mini-app-ad` 这类扩展子命令（后查实：真因是登录态包解错位置、CI 里没 token，与缓存无关）
 - 仓库补上 `TAPTAP_CLI_CONFIG_B64` secret（登录态 tar.gz 的 base64）
 
 ## v0.3.3
