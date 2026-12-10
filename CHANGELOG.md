@@ -1,5 +1,16 @@
 # 变更记录
 
+## v0.3.2
+
+> TapTap 发布改为 tag 触发的完整云端流水线。打 tag 后不再需要本机跑 CLI：CI 自动登录、打包、上传、绑定、预检并提审。玩法代码未动。
+
+### Changed
+
+- `.github/workflows/deploy-site.yml` 的 TapTap job 从「出包留 artifact」扩成完整发布：安装固定版 `taptap-cli@2026.11.26`、从 `TAPTAP_CLI_CONFIG_B64` 恢复登录态、后台读广告位 `selected_space_id` 注入包体、上传 H5 包、建/复用草稿、绑定主包并读回、生成复核快照、预检（阻塞项或机审拒绝即停）、立即提审并读回版本状态；产物附 `taptap-release-report`
+- 提审按 tag 幂等（`draft-$tag` / `h5-$tag` / `review-$tag`），绑定键随 `expected` 变化；当前版本审核中/待上线时跳过 TapTap 发布，审核失败则中止要求人工处理
+- 广告位 secret `TAPTAP_REWARDED_AD_UNIT_ID` 不再需要，CI 登录后从 TapTap 后台读取；本机打包仍可用该变量注入
+- README 的发布说明同步云端流程与 `TAPTAP_CLI_CONFIG_B64` 配置方法
+
 ## v0.3.1
 
 > 补丁发版：把 v0.3.0 的五关版推上 TapTap。v0.3.0 的包已上传并绑定主包位，但漏了建草稿与提审，线上仍是 `V-20261209` 旧版（无失败重试、无存档续玩）。本版不动玩法代码，只补发版流程与记录。

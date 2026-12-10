@@ -1,8 +1,9 @@
 # 发布：打 tag（`v*`）时出两个东西——官网（OSS 桶 qtgame-onet-site + CDN）与 TapTap H5 包。
 # 不认分支推送，也不接受手动触发：能发出去的内容必须对应一个 tag。
 #
-# 第二个 job 出 TapTap H5 包：打 zip（根下只有一个 qtgame-onet/ 文件夹）+ 核对上架素材，
-# 产物留成 Actions artifact，包体交给 TapTap 后台上传。
+# TapTap 侧在 tag 触发后完整走云端：恢复登录态 → 上传 H5 包 → 建/复用草稿 →
+# 绑定主包 → 复核快照 → 预检 → 提审（立即上线）。tag 即提审确认；审核通过后平台自动发布。
+# 若当前已有版本在审核中/待上线，TapTap job 会跳过发布，避免重复提审。
 #
 # 部署链路（对齐 qtgame-tycoon 的 deploy.yml 模式）：
 #   tag → Actions（ossutil cp）→ OSS 桶（qtgame-onet-site）
@@ -23,6 +24,8 @@
 #
 # 所需 GitHub secrets：
 #   - ALIYUN_ACCESS_KEY_ID / ALIYUN_ACCESS_KEY_SECRET：RAM 用户 AccessKey（OSS 上传 + CDN 刷新）
+#   - TAPTAP_CLI_CONFIG_B64：TapTap CLI 登录态打包后的 base64（master.key + 凭证密文 + taptap.json）。
+#     广告位 id 不再作为 secret：CI 登录后从 TapTap 后台实时读取并注入 H5 包。
 
 name: Deploy Site
 
@@ -39,6 +42,8 @@ env:
   OSS_BUCKET: qtgame-onet-site
   OSS_ENDPOINT: oss-cn-hangzhou.aliyuncs.com
   CDN_DOMAIN: onet.game.quanttide.com
+  TAP_APP_ID: '1140579'
+  TAP_DEV_ID: '555709'
 
 jobs:
   deploy:
@@ -78,8 +83,11 @@ jobs:
           ALIYUN_ACCESS_KEY_SECRET: ${{ secrets.ALIYUN_ACCESS_KEY_SECRET }}
 
   taptap:
-    name: TapTap H5 → 包体与素材留存
+    name: TapTap H5 → 上传/绑定/提审
+    needs: deploy
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.ref_name }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -92,41 +100,205 @@ jobs:
       - name: Install
         run: npm ci
 
-      # 素材与包体一起出：提审时要传的就是这两样，别再各自去翻本地临时目录
+      # CLI 版本固定：云端与本机 agent 用同一份命令目录和 schema，避免字段漂移
+      - name: Install TapTap CLI
+        run: npm install --global @taptap/cli@2026.11.26
+
       - name: 核对上架素材
         run: node scripts/intro.mjs check
 
-      # 缺广告位 id 直接失败：否则会静默退回演示位，线上少一份收入（照 qtgame-tycoon 的 CI 闸）
-      - name: 广告位硬闸
+      # 登录态包由本机一次性生成后存为仓库 secret；不把 token 明文写进仓库或日志。
+      - name: 恢复 TapTap 登录态
         env:
-          AD_UNIT_ID: ${{ secrets.TAPTAP_REWARDED_AD_UNIT_ID }}
+          TAPTAP_CLI_CONFIG_B64: ${{ secrets.TAPTAP_CLI_CONFIG_B64 }}
         run: |
-          if [ -z "$AD_UNIT_ID" ]; then
-            echo "缺 secrets.TAPTAP_REWARDED_AD_UNIT_ID，TapTap 包会退回演示位，发版中止"
+          set -euo pipefail
+          if [ -z "$TAPTAP_CLI_CONFIG_B64" ]; then
+            echo "缺 secrets.TAPTAP_CLI_CONFIG_B64，TapTap 发布中止" >&2
             exit 1
           fi
-          echo "广告位 id 已配置"
+          config_dir="$RUNNER_TEMP/taptap-cli"
+          mkdir -p "$config_dir"
+          printf '%s' "$TAPTAP_CLI_CONFIG_B64" | base64 -d | tar -xz -C "$config_dir"
+          echo "TAPTAP_CLI_CONFIG_DIR=$config_dir" >> "$GITHUB_ENV"
+          echo "TAPTAP_CLI_NO_UPDATE_NOTIFIER=1" >> "$GITHUB_ENV"
+          taptap-cli auth status --json
 
-      - name: Build TapTap
-        env:
-          TAPTAP_REWARDED_AD_UNIT_ID: ${{ secrets.TAPTAP_REWARDED_AD_UNIT_ID }}
-        run: node scripts/pack-taptap.mjs "${{ github.ref_name }}"
-
-      # zip 结构是平台硬要求：根下只有一个游戏文件夹，index.html 在该文件夹第一层
-      # 同时核对广告开关与 id 都注入了，别让静默降级溜进线上包
-      - name: 包体自检（结构 + 广告注入）
-        env:
-          AD_UNIT_ID: ${{ secrets.TAPTAP_REWARDED_AD_UNIT_ID }}
+      # 广告位 id 属账号数据，不进仓库：登录后从后台读当次 selected_space_id
+      - name: 读取广告位并注入构建环境
         run: |
+          set -euo pipefail
+          cfg=$(taptap-cli mini-app-ad get-config --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID")
+          ad=$(printf '%s' "$cfg" | jq -r '.data.result.selected_space_id // empty')
+          if [ -z "$ad" ]; then
+            echo "未读到广告位 id，TapTap 包会退回演示位，发版中止" >&2
+            exit 1
+          fi
+          echo "TAPTAP_REWARDED_AD_UNIT_ID=$ad" >> "$GITHUB_ENV"
+          echo "广告位已读取并注入构建环境"
+
+      - name: 构建 TapTap H5 包
+        run: node scripts/pack-taptap.mjs "$TAG"
+
+      # zip 结构是平台硬要求；同时核对广告开关与 id 都注入了，别让静默降级溜进线上包
+      - name: 包体自检（结构 + 广告注入）
+        run: |
+          set -euo pipefail
           zipfile=$(ls qtgame-onet-taptap-*.zip | head -1)
           unzip -l "$zipfile" | grep -qE ' qtgame-onet/index\.html$' \
             || { echo "$zipfile 里没有 qtgame-onet/index.html，结构不合平台要求"; exit 1; }
           html=$(unzip -p "$zipfile" qtgame-onet/index.html)
           echo "$html" | grep -q '"ads":true' \
             || { echo "广告开关没注入"; exit 1; }
-          echo "$html" | grep -q "$AD_UNIT_ID" \
+          echo "$html" | grep -q "$TAPTAP_REWARDED_AD_UNIT_ID" \
             || { echo "广告位 id 没注入"; exit 1; }
           echo "包体：$zipfile（结构、广告注入均通过）"
+
+      # 审核中/待上线时不能再建草稿或提审；按 tag 幂等，重跑不会重复提交
+      - name: 检查版本状态
+        id: state
+        run: |
+          set -euo pipefail
+          taptap-cli app list-versions --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" --page-all > versions.json
+          status=$(jq -r '.data.result.list[0].status // empty' versions.json)
+          echo "当前版本状态：$status"
+          case "$status" in
+            reviewing|scheduled|审核中|待上线)
+              echo "BUSY=true" >> "$GITHUB_OUTPUT"
+              echo "已有版本审核中或待上线，本次跳过 TapTap 发布"
+              ;;
+            draft|未发布)
+              echo "BUSY=false" >> "$GITHUB_OUTPUT"
+              echo "已有草稿，本次复用"
+              ;;
+            rejected|审核失败)
+              echo "版本审核失败，需人工确认处理方式后再打新 tag" >&2
+              exit 1
+              ;;
+            online|offline|已上线|已下架)
+              echo "BUSY=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "无法确认版本状态：$status" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: 创建草稿（无草稿时）
+        if: steps.state.outputs.BUSY != 'true'
+        run: |
+          set -euo pipefail
+          status=$(jq -r '.data.result.list[0].status // empty' versions.json)
+          case "$status" in
+            draft|未发布)
+              echo "复用已有草稿"
+              exit 0
+              ;;
+          esac
+          taptap-cli app create-draft --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+            --data '{}' --idempotency-key "draft-$TAG" --yes
+
+      - name: 上传 H5 包
+        id: upload
+        if: steps.state.outputs.BUSY != 'true'
+        run: |
+          set -euo pipefail
+          zipfile=$(ls qtgame-onet-taptap-*.zip | head -1)
+          taptap-cli upload-h5-package "$zipfile" --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+            --screen-orientation 1 --idempotency-key "h5-$TAG" --dry-run
+          taptap-cli upload-h5-package "$zipfile" --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+            --screen-orientation 1 --idempotency-key "h5-$TAG" --yes > upload-result.json
+          id=$(jq -r '.data.h5VersionId // empty' upload-result.json)
+          if [ -z "$id" ]; then
+            echo "上传回执缺 h5VersionId，停止绑定" >&2
+            exit 1
+          fi
+          echo "H5_ID=$id" >> "$GITHUB_OUTPUT"
+          echo "H5 包版本 ID：$id"
+
+      - name: 绑定主包体
+        if: steps.state.outputs.BUSY != 'true'
+        env:
+          H5_ID: ${{ steps.upload.outputs.H5_ID }}
+        run: |
+          set -euo pipefail
+          taptap-cli app list-packages --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" > packages.json
+          available=$(jq -r '.data.result.package_slots.main.available' packages.json)
+          if [ "$available" != "true" ]; then
+            echo "主包位当前不可用，停止绑定" >&2
+            exit 1
+          fi
+          if ! jq -e --arg id "$H5_ID" \
+            '.data.result.list[] | select(.package_id == $id and .type == "h5" and .status == "ready")' \
+            packages.json > /dev/null; then
+            echo "包池里没有 ready 的 H5 包 $H5_ID，停止绑定" >&2
+            exit 1
+          fi
+          if jq -e --arg id "$H5_ID" \
+            '.data.result.current_bindings[] | select(.slot == "main" and .package_id == $id)' \
+            packages.json > /dev/null; then
+            echo "主包位已绑定该包，跳过写入"
+          else
+            expected=$(jq -c '.data.result.package_slots.main.expected' packages.json)
+            jq -n --argjson expected "$expected" --arg id "$H5_ID" \
+              '{slot:"main",package:{type:"h5",id:$id},expected:$expected}' > package-selection.json
+            # 绑定键随 expected 变化：重跑时 payload 变了也不会撞旧幂等键
+            bind_key="bind-$TAG-$(printf '%s%s' "$expected" "$H5_ID" | sha256sum | cut -c1-8)"
+            taptap-cli app select-package --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+              --data @package-selection.json --idempotency-key "$bind_key" --dry-run
+            taptap-cli app select-package --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+              --data @package-selection.json --idempotency-key "$bind_key" --yes > bind-result.json
+          fi
+          taptap-cli app list-packages --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" > packages-after.json
+          if ! jq -e --arg id "$H5_ID" \
+            '.data.result.current_bindings[] | select(.slot == "main" and .package_id == $id)' \
+            packages-after.json > /dev/null; then
+            echo "主包位绑定后读回不一致，停止提审" >&2
+            exit 1
+          fi
+          echo "主包体已绑定并读回一致"
+
+      - name: 提审前复核与预检
+        if: steps.state.outputs.BUSY != 'true'
+        run: |
+          set -euo pipefail
+          taptap-cli app prepare-review-snapshot --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" > snapshot.json
+          jq -e '.data.result.status == "ready"' snapshot.json > /dev/null
+          printf '%s' '{"release_schedule":{"kind":"immediate"}}' > review-release.json
+          taptap-cli app precheck-review --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+            --data @review-release.json > precheck.json
+          if ! jq -e '.data.result.blockers | length == 0' precheck.json > /dev/null; then
+            echo "预检有阻塞项，停止提审" >&2
+            jq -r '.data.result.blockers[] | .message' precheck.json >&2
+            exit 1
+          fi
+          verdict=$(jq -r '.data.result.preaudit_status // empty' precheck.json)
+          if [ "$verdict" = "rejected" ]; then
+            echo "内容预审未通过，停止提审" >&2
+            exit 1
+          fi
+          echo "预检通过；机审结论：${verdict:-未知}；警告数：$(jq '.data.result.warnings | length' precheck.json)"
+
+      - name: 提交审核（立即上线）
+        if: steps.state.outputs.BUSY != 'true'
+        run: |
+          set -euo pipefail
+          taptap-cli app submit-review --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+            --data @review-release.json --idempotency-key "review-$TAG" --dry-run
+          taptap-cli app submit-review --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" \
+            --data @review-release.json --idempotency-key "review-$TAG" --yes > submit-result.json
+          status=$(jq -r '.data.result.status // empty' submit-result.json)
+          if [ "$status" != "reviewing" ]; then
+            echo "提审回执状态异常：$status" >&2
+            exit 1
+          fi
+          taptap-cli app list-versions --app-id "$TAP_APP_ID" --dev-id "$TAP_DEV_ID" --page-all > versions-after.json
+          if ! jq -e '.data.result.list[] | select(.last_event == "review_submitted" or .last_event == "published")' \
+            versions-after.json > /dev/null; then
+            echo "提审后未读到审核中/已上线版本，需人工核对" >&2
+            exit 1
+          fi
+          echo "已提交审核：$(jq -r '.data.result.version_id' submit-result.json)，审核单 $(jq -r '.data.result.audit_id' submit-result.json)"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -138,4 +310,17 @@ jobs:
         with:
           name: qtgame-onet-taptap
           path: qtgame-onet-taptap-*.zip
+          retention-days: 90
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taptap-release-report
+          path: |
+            upload-result.json
+            bind-result.json
+            snapshot.json
+            precheck.json
+            submit-result.json
+            versions-after.json
+          if-no-files-found: ignore
           retention-days: 90
