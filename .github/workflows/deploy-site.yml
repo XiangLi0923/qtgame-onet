@@ -149,13 +149,16 @@ jobs:
       - name: 包体自检（结构 + 广告注入）
         run: |
           set -euo pipefail
-          zipfile=$(ls qtgame-onet-taptap-*.zip | head -1)
+          zipfile="qtgame-onet-taptap-$TAG.zip"
+          [ -f "$zipfile" ] || { echo "没找到本次 tag 的包 $zipfile"; exit 1; }
           unzip -l "$zipfile" | grep -qE ' qtgame-onet/index\.html$' \
             || { echo "$zipfile 里没有 qtgame-onet/index.html，结构不合平台要求"; exit 1; }
+          # 用 herestring 而不是 echo | grep -q：grep 命中即退出，echo 吃 SIGPIPE，
+          # 配合 set -o pipefail 会把「检查通过」误判成失败。
           html=$(unzip -p "$zipfile" qtgame-onet/index.html)
-          echo "$html" | grep -q '"ads":true' \
+          grep -q '"ads":true' <<< "$html" \
             || { echo "广告开关没注入"; exit 1; }
-          echo "$html" | grep -q "$TAPTAP_REWARDED_AD_UNIT_ID" \
+          grep -q "$TAPTAP_REWARDED_AD_UNIT_ID" <<< "$html" \
             || { echo "广告位 id 没注入"; exit 1; }
           echo "包体：$zipfile（结构、广告注入均通过）"
 

@@ -1,5 +1,14 @@
 # 变更记录
 
+## v0.3.6
+
+> 接着修 TapTap 流水线：登录态与广告位都通了，卡在「包体自检」误报「广告开关没注入」。玩法代码未动。
+
+### Fixed
+
+- 自检里的 `echo "$html" | grep -q ...` 在 `set -o pipefail` 下被 SIGPIPE 误判：grep 命中即退出，echo 收到 Broken pipe 返回 141，整条管道算失败。改用 herestring `grep -q ... <<< "$html"`
+- 包体名按本次 tag 取 `qtgame-onet-taptap-$TAG.zip`，不再用 `ls | head -1` 撞运气
+
 ## v0.3.5
 
 > 真正的病根找到了：登录态包解错了位置，CI 里根本没有 token。v0.3.4 的热身猜测无效，本版改回真实修法。玩法代码未动。
